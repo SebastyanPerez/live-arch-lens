@@ -6,7 +6,7 @@ Diseñado para observar cómo evoluciona un proyecto por capas arquitectónicas 
 
 ## Características del MVP
 
-- **Escáner Semántico Políglota sin dependencias pesadas:** Clasifica módulos TypeScript/JavaScript/React, Python (FastAPI/Flask/Pydantic/SQLAlchemy), Java (Spring Boot/JPA), Prisma y SQL en 4 capas arquitectónicas y resuelve llamadas HTTP (`fetch`/`axios` → rutas API), `imports` e inyecciones de dependencia.
+- **Escáner Semántico Políglota sin dependencias pesadas:** Clasifica módulos **Flutter/Dart** (`Widgets/Screens`, `Bloc/Provider/GetX/Services`, `Dio`/`http`, modelos `fromJson`/`freezed`), **Java** (Spring Boot, JAX-RS, `JpaRepository`, interfaces `*Service` → `*ServiceImpl`, entidades JPA), **Python** (FastAPI, Flask, Django/DRF, Pydantic, SQLAlchemy, `requests`/`httpx`), **TypeScript/React**, **Prisma** y **SQL** en 4 capas arquitectónicas.
 - **Agent Activity Pulse (30s):** Detecta creaciones y modificaciones en tiempo real mediante `FileSystemWatcher` (con *debounce* de 400ms) e ilumina los nodos recién intervenidos con indicadores `Nuevo` o `Editado`.
 - **Navegación Bidireccional al Código:** Haz clic sobre cualquier nodo del grafo `@xyflow/react` para abrir el archivo exacto y posicionar el cursor en la línea declarada (`lineNumber`).
 - **Auto-Layout Jerárquico (`LR`):** Impulsado por `@dagrejs/dagre`, con filtros rápidos (`Ver todo`, `Frontend → API`, `Solo Backend`), filtros por capa individual y buscador instantáneo.
