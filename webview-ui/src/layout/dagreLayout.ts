@@ -1,9 +1,12 @@
 import dagre from '@dagrejs/dagre';
 import { Edge, Node, Position } from '@xyflow/react';
 import { ArchEdgeData, ArchLayer, ArchNodeData } from '../../../src/shared/types';
+import { ModuleNodeData } from '../components/ModuleNode';
 
 export const NODE_WIDTH = 264;
 export const NODE_HEIGHT = 108;
+export const MODULE_NODE_WIDTH = 256;
+export const MODULE_NODE_HEIGHT = 122;
 
 const LAYER_ORDER: Record<ArchLayer, number> = {
   FRONTEND: 0,
@@ -181,4 +184,167 @@ export function buildLayoutedElements(
   });
 
   return { nodes: flowNodes, edges: flowEdges };
+}
+
+/**
+ * Agrupa nodos por `moduleName` y agrega las aristas inter-módulo para una vista macro limpia.
+ */
+export function buildModuleClusterElements(
+  rawNodes: ArchNodeData[],
+  rawEdges: ArchEdgeData[]
+): {
+  nodes: Node<ModuleNodeData>[];
+  edges: Edge[];
+  moduleCount: number;
+} {
+  const groups = new Map<string, ArchNodeData[]>();
+  const nodeToModule = new Map<string, string>();
+
+  for (const node of rawNodes) {
+    const mod = node.moduleName || 'core';
+    nodeToModule.set(node.id, mod);
+    const list = groups.get(mod) ?? [];
+    list.push(node);
+    groups.set(mod, list);
+  }
+
+  const moduleEntries: ModuleNodeData[] = Array.from(groups.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([moduleName, members]) => {
+      const layerCounts: Record<ArchLayer, number> = {
+        FRONTEND: 0,
+        ENDPOINT: 0,
+        SERVICE: 0,
+        MODEL: 0,
+      };
+      let recentlyModified = false;
+      let hasCreated = false;
+
+      for (const m of members) {
+        layerCounts[m.layer]++;
+        if (m.recentlyModified) {
+          recentlyModified = true;
+          if (m.changeKind === 'created') {
+            hasCreated = true;
+          }
+        }
+      }
+
+      return {
+        id: `mod:${moduleName}`,
+        moduleName,
+        totalFiles: members.length,
+        layerCounts,
+        recentlyModified,
+        changeKind: !recentlyModified ? 'idle' : hasCreated ? 'created' : 'modified',
+      };
+    });
+
+  // Agregar aristas entre módulos distintos
+  const edgeAgg = new Map<
+    string,
+    { sourceMod: string; targetMod: string; count: number; hasHttp: boolean }
+  >();
+
+  for (const edge of rawEdges) {
+    const sourceMod = nodeToModule.get(edge.source);
+    const targetMod = nodeToModule.get(edge.target);
+    if (!sourceMod || !targetMod || sourceMod === targetMod) {
+      continue;
+    }
+    const key = `${sourceMod}->${targetMod}`;
+    const existing = edgeAgg.get(key);
+    if (existing) {
+      existing.count++;
+      if (edge.kind === 'HTTP') {
+        existing.hasHttp = true;
+      }
+    } else {
+      edgeAgg.set(key, {
+        sourceMod,
+        targetMod,
+        count: 1,
+        hasHttp: edge.kind === 'HTTP',
+      });
+    }
+  }
+
+  const dagreGraph = new dagre.graphlib.Graph();
+  dagreGraph.setDefaultEdgeLabel(() => ({}));
+  dagreGraph.setGraph({
+    rankdir: 'LR',
+    align: 'UL',
+    nodesep: 42,
+    ranksep: 110,
+    marginx: 36,
+    marginy: 36,
+  });
+
+  for (const mod of moduleEntries) {
+    dagreGraph.setNode(mod.id, { width: MODULE_NODE_WIDTH, height: MODULE_NODE_HEIGHT });
+  }
+
+  for (const agg of edgeAgg.values()) {
+    dagreGraph.setEdge(`mod:${agg.sourceMod}`, `mod:${agg.targetMod}`);
+  }
+
+  dagre.layout(dagreGraph);
+
+  const modMap = new Map(moduleEntries.map((m) => [m.id, m]));
+
+  const flowNodes: Node<ModuleNodeData>[] = moduleEntries.map((modData) => {
+    const pos = dagreGraph.node(modData.id);
+    return {
+      id: modData.id,
+      type: 'moduleNode',
+      targetPosition: Position.Left,
+      sourcePosition: Position.Right,
+      position: {
+        x: (pos?.x ?? 0) - MODULE_NODE_WIDTH / 2,
+        y: (pos?.y ?? 0) - MODULE_NODE_HEIGHT / 2,
+      },
+      data: modData,
+    };
+  });
+
+  const flowEdges: Edge[] = Array.from(edgeAgg.values()).map((agg) => {
+    const sourceId = `mod:${agg.sourceMod}`;
+    const targetId = `mod:${agg.targetMod}`;
+    const isHot = Boolean(
+      modMap.get(sourceId)?.recentlyModified || modMap.get(targetId)?.recentlyModified
+    );
+    const label = `${agg.hasHttp ? 'HTTP · ' : ''}${agg.count} flujo${agg.count > 1 ? 's' : ''}`;
+
+    return {
+      id: `e:${sourceId}->${targetId}`,
+      source: sourceId,
+      target: targetId,
+      type: 'default',
+      animated: agg.hasHttp || isHot,
+      label,
+      data: {
+        rawLabel: label,
+      },
+      style: {
+        stroke: isHot ? '#FBBF24' : agg.hasHttp ? '#38BDF8' : '#64748B',
+        strokeWidth: isHot ? 2.4 : agg.hasHttp ? 2 : 1.5,
+        opacity: isHot ? 0.95 : 0.72,
+      },
+      labelStyle: {
+        fill: '#E2E8F0',
+        fontSize: 10,
+        fontWeight: 600,
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+      },
+      labelBgStyle: {
+        fill: '#0F141C',
+        stroke: '#1E293B',
+        strokeWidth: 1,
+      },
+      labelBgPadding: [6, 3] as [number, number],
+      labelBgBorderRadius: 6,
+    };
+  });
+
+  return { nodes: flowNodes, edges: flowEdges, moduleCount: moduleEntries.length };
 }

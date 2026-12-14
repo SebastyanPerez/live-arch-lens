@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -22,13 +22,22 @@ import {
   LayerFilterPreset,
 } from '../../src/shared/types';
 import { ArchNode, LAYER_META } from './components/ArchNode';
-import { buildLayoutedElements, computeConnectedChain } from './layout/dagreLayout';
+import { ModuleNode, ModuleNodeData } from './components/ModuleNode';
+import {
+  buildLayoutedElements,
+  buildModuleClusterElements,
+  computeConnectedChain,
+} from './layout/dagreLayout';
 import { vscodeBridge } from './vscodeApi';
+
+type ViewMode = 'MODULES' | 'FILES';
+type AnyCanvasNodeData = ArchNodeData | ModuleNodeData;
 
 const ALL_LAYERS: ArchLayer[] = ['FRONTEND', 'ENDPOINT', 'SERVICE', 'MODEL'];
 
 const nodeTypes: NodeTypes = {
   archNode: ArchNode,
+  moduleNode: ModuleNode,
 };
 
 function ArchFlowCanvas() {
@@ -37,10 +46,13 @@ function ArchFlowCanvas() {
   const [preset, setPreset] = useState<LayerFilterPreset>('ALL');
   const [enabledLayers, setEnabledLayers] = useState<Set<ArchLayer>>(() => new Set(ALL_LAYERS));
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [viewMode, setViewMode] = useState<ViewMode>('FILES');
+  const [selectedModule, setSelectedModule] = useState<string | null>(null);
   const [lockedFocusId, setLockedFocusId] = useState<string | null>(null);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const hasAutoPickedMode = useRef<boolean>(false);
 
-  const [nodes, setNodes, onNodesChange] = useNodesState<Node<ArchNodeData>>([]);
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node<AnyCanvasNodeData>>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const { fitView } = useReactFlow();
 
@@ -54,6 +66,13 @@ function ArchFlowCanvas() {
       if (msg.type === 'GRAPH_UPDATED') {
         setGraph(msg.payload);
         setIsScanning(false);
+        if (!hasAutoPickedMode.current && msg.payload.nodes.length > 0) {
+          hasAutoPickedMode.current = true;
+          const uniqueMods = new Set(msg.payload.nodes.map((n) => n.moduleName));
+          if (msg.payload.nodes.length >= 25 && uniqueMods.size >= 2) {
+            setViewMode('MODULES');
+          }
+        }
       } else if (msg.type === 'SCAN_STATUS') {
         setIsScanning(msg.payload.scanning);
       }
@@ -67,12 +86,18 @@ function ArchFlowCanvas() {
     };
   }, []);
 
-  // Permitir salir del modo Focus con tecla Escape
+  // Permitir salir del modo Focus o Drill-down con tecla Escape
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setLockedFocusId(null);
         setHoveredNodeId(null);
+        setLockedFocusId((prev) => {
+          if (prev !== null) {
+            return null;
+          }
+          setSelectedModule(null);
+          return null;
+        });
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -127,30 +152,41 @@ function ArchFlowCanvas() {
       }
       const inLabel = node.label.toLowerCase().includes(q);
       const inPath = node.relativePath.toLowerCase().includes(q);
+      const inModule = node.moduleName.toLowerCase().includes(q);
       const inSummary = node.summary?.toLowerCase().includes(q) ?? false;
       const inSymbols = node.symbols?.some((s) => s.toLowerCase().includes(q)) ?? false;
       const inRoutes = node.routes?.some((r) => r.rawPath.toLowerCase().includes(q)) ?? false;
-      return inLabel || inPath || inSummary || inSymbols || inRoutes;
+      return inLabel || inPath || inModule || inSummary || inSymbols || inRoutes;
     });
 
-    const visibleIds = new Set(visibleNodes.map((n) => n.id));
+    const scopedNodes =
+      viewMode === 'MODULES' && selectedModule
+        ? visibleNodes.filter((n) => n.moduleName === selectedModule)
+        : visibleNodes;
+
+    const visibleIds = new Set(scopedNodes.map((n) => n.id));
     const visibleEdges = graph.edges.filter(
       (e) => visibleIds.has(e.source) && visibleIds.has(e.target)
     );
 
-    return { nodes: visibleNodes, edges: visibleEdges };
-  }, [graph, enabledLayers, searchQuery]);
+    return { nodes: scopedNodes, edges: visibleEdges };
+  }, [graph, enabledLayers, searchQuery, preset, viewMode, selectedModule]);
 
-  // Limpiar foco si el nodo fijado dejó de existir tras filtrar o re-escanear
+  const isMacroModuleView = viewMode === 'MODULES' && selectedModule === null;
+
+  // Limpiar foco o drill-down si el elemento dejó de existir tras filtrar o re-escanear
   useEffect(() => {
-    if (lockedFocusId && !filteredGraph.nodes.some((n) => n.id === lockedFocusId)) {
-      setLockedFocusId(null);
+    if (selectedModule && graph && !graph.nodes.some((n) => n.moduleName === selectedModule)) {
+      setSelectedModule(null);
     }
-  }, [filteredGraph.nodes, lockedFocusId]);
+  }, [graph, selectedModule]);
 
-  // Recalcular layout Dagre cada vez que cambia el subgrafo filtrado
+  // Recalcular layout Dagre cada vez que cambia el subgrafo o el modo de vista
   useEffect(() => {
-    const layouted = buildLayoutedElements(filteredGraph.nodes, filteredGraph.edges);
+    const layouted = isMacroModuleView
+      ? buildModuleClusterElements(filteredGraph.nodes, filteredGraph.edges)
+      : buildLayoutedElements(filteredGraph.nodes, filteredGraph.edges);
+
     setNodes(layouted.nodes);
     setEdges(layouted.edges);
 
@@ -161,16 +197,25 @@ function ArchFlowCanvas() {
       return () => window.clearTimeout(timer);
     }
     return undefined;
-  }, [filteredGraph, setNodes, setEdges, fitView]);
+  }, [filteredGraph, isMacroModuleView, setNodes, setEdges, fitView]);
 
   const activeFocusId = lockedFocusId ?? hoveredNodeId;
+
+  useEffect(() => {
+    if (lockedFocusId && !nodes.some((n) => n.id === lockedFocusId)) {
+      setLockedFocusId(null);
+    }
+  }, [nodes, lockedFocusId]);
 
   const focusedChain = useMemo(() => {
     if (!activeFocusId) {
       return null;
     }
-    return computeConnectedChain(activeFocusId, filteredGraph.edges);
-  }, [activeFocusId, filteredGraph.edges]);
+    return computeConnectedChain(
+      activeFocusId,
+      edges.map((e) => ({ id: e.id, source: e.source, target: e.target }))
+    );
+  }, [activeFocusId, edges]);
 
   const displayNodes = useMemo(() => {
     if (!focusedChain || !activeFocusId) {
@@ -212,27 +257,43 @@ function ArchFlowCanvas() {
     [lockedFocusId, filteredGraph.nodes]
   );
 
-  const handleNodeClick = useCallback((_event: React.MouseEvent, node: Node<ArchNodeData>) => {
+  const handleNodeClick = useCallback((_event: React.MouseEvent, node: Node<AnyCanvasNodeData>) => {
+    if (node.type === 'moduleNode') {
+      const modData = node.data as ModuleNodeData;
+      setLockedFocusId(null);
+      setHoveredNodeId(null);
+      setSelectedModule(modData.moduleName);
+      return;
+    }
+
+    const archData = node.data as ArchNodeData;
     setLockedFocusId(node.id);
     vscodeBridge.postMessage({
       type: 'OPEN_FILE',
       payload: {
-        filePath: node.data.filePath,
-        lineNumber: node.data.lineNumber,
+        filePath: archData.filePath,
+        lineNumber: archData.lineNumber,
       },
     });
   }, []);
 
-  const handleNodeMouseEnter = useCallback((_event: React.MouseEvent, node: Node<ArchNodeData>) => {
+  const handleNodeMouseEnter = useCallback((_event: React.MouseEvent, node: Node<AnyCanvasNodeData>) => {
     setHoveredNodeId(node.id);
   }, []);
 
-  const handleNodeMouseLeave = useCallback((_event: React.MouseEvent, node: Node<ArchNodeData>) => {
+  const handleNodeMouseLeave = useCallback((_event: React.MouseEvent, node: Node<AnyCanvasNodeData>) => {
     setHoveredNodeId((prev) => (prev === node.id ? null : prev));
   }, []);
 
   const handlePaneClick = useCallback(() => {
     setLockedFocusId(null);
+  }, []);
+
+  const handleSwitchViewMode = useCallback((nextMode: ViewMode) => {
+    setViewMode(nextMode);
+    setSelectedModule(null);
+    setLockedFocusId(null);
+    setHoveredNodeId(null);
   }, []);
 
   const handleRescan = useCallback(() => {
@@ -291,9 +352,13 @@ function ArchFlowCanvas() {
               <div className="brand-stats">
                 {graph ? (
                   <>
-                    <span>{filteredGraph.nodes.length} nodos</span>
+                    <span>
+                      {isMacroModuleView
+                        ? `${nodes.length} módulos (${filteredGraph.nodes.length} archivos)`
+                        : `${filteredGraph.nodes.length} nodos`}
+                    </span>
                     <span className="stat-sep">·</span>
-                    <span>{filteredGraph.edges.length} flujos</span>
+                    <span>{edges.length} flujos</span>
                     <span className="stat-sep">·</span>
                     <span>{graph.scanDurationMs}ms</span>
                   </>
@@ -399,6 +464,25 @@ function ArchFlowCanvas() {
             )}
           </div>
 
+          <div className="preset-group" role="group" aria-label="Nivel de agrupación">
+            <button
+              type="button"
+              className={`filter-chip ${viewMode === 'MODULES' ? 'is-active' : ''}`}
+              onClick={() => handleSwitchViewMode('MODULES')}
+              title="Agrupar archivos por módulo/dominio de negocio"
+            >
+              Módulos
+            </button>
+            <button
+              type="button"
+              className={`filter-chip ${viewMode === 'FILES' ? 'is-active' : ''}`}
+              onClick={() => handleSwitchViewMode('FILES')}
+              title="Mostrar todos los archivos individuales"
+            >
+              Archivos
+            </button>
+          </div>
+
           <div className="preset-group" role="group" aria-label="Filtros rápidos de arquitectura">
             <button
               type="button"
@@ -443,6 +527,26 @@ function ArchFlowCanvas() {
             })}
           </div>
         </div>
+
+        {selectedModule && (
+          <div className="drilldown-bar">
+            <button
+              type="button"
+              className="drilldown-back-btn"
+              onClick={() => {
+                setSelectedModule(null);
+                setLockedFocusId(null);
+              }}
+            >
+              <span aria-hidden="true">←</span>
+              <span>Volver a módulos</span>
+            </button>
+            <span className="drilldown-sep">/</span>
+            <span className="drilldown-current">
+              Módulo <strong>{selectedModule}</strong> ({filteredGraph.nodes.length} archivos)
+            </span>
+          </div>
+        )}
       </header>
 
       <main className="arch-canvas">
@@ -492,8 +596,11 @@ function ArchFlowCanvas() {
               pannable
               zoomable
               nodeColor={(node) => {
+                if (node.type === 'moduleNode') {
+                  return '#38BDF8';
+                }
                 const d = node.data as ArchNodeData | undefined;
-                return d ? LAYER_META[d.layer].accent : '#64748B';
+                return d?.layer ? LAYER_META[d.layer].accent : '#64748B';
               }}
               maskColor="rgba(9, 12, 17, 0.76)"
             />
