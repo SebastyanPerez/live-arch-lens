@@ -22,7 +22,7 @@ import {
   LayerFilterPreset,
 } from '../../src/shared/types';
 import { ArchNode, LAYER_META } from './components/ArchNode';
-import { buildLayoutedElements } from './layout/dagreLayout';
+import { buildLayoutedElements, computeConnectedChain } from './layout/dagreLayout';
 import { vscodeBridge } from './vscodeApi';
 
 const ALL_LAYERS: ArchLayer[] = ['FRONTEND', 'ENDPOINT', 'SERVICE', 'MODEL'];
@@ -37,6 +37,8 @@ function ArchFlowCanvas() {
   const [preset, setPreset] = useState<LayerFilterPreset>('ALL');
   const [enabledLayers, setEnabledLayers] = useState<Set<ArchLayer>>(() => new Set(ALL_LAYERS));
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [lockedFocusId, setLockedFocusId] = useState<string | null>(null);
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<ArchNodeData>>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
@@ -63,6 +65,18 @@ function ArchFlowCanvas() {
     return () => {
       window.removeEventListener('message', handleMessage);
     };
+  }, []);
+
+  // Permitir salir del modo Focus con tecla Escape
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLockedFocusId(null);
+        setHoveredNodeId(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
   // Aplicar filtros rápidos por capa
@@ -127,6 +141,13 @@ function ArchFlowCanvas() {
     return { nodes: visibleNodes, edges: visibleEdges };
   }, [graph, enabledLayers, searchQuery]);
 
+  // Limpiar foco si el nodo fijado dejó de existir tras filtrar o re-escanear
+  useEffect(() => {
+    if (lockedFocusId && !filteredGraph.nodes.some((n) => n.id === lockedFocusId)) {
+      setLockedFocusId(null);
+    }
+  }, [filteredGraph.nodes, lockedFocusId]);
+
   // Recalcular layout Dagre cada vez que cambia el subgrafo filtrado
   useEffect(() => {
     const layouted = buildLayoutedElements(filteredGraph.nodes, filteredGraph.edges);
@@ -142,7 +163,57 @@ function ArchFlowCanvas() {
     return undefined;
   }, [filteredGraph, setNodes, setEdges, fitView]);
 
+  const activeFocusId = lockedFocusId ?? hoveredNodeId;
+
+  const focusedChain = useMemo(() => {
+    if (!activeFocusId) {
+      return null;
+    }
+    return computeConnectedChain(activeFocusId, filteredGraph.edges);
+  }, [activeFocusId, filteredGraph.edges]);
+
+  const displayNodes = useMemo(() => {
+    if (!focusedChain || !activeFocusId) {
+      return nodes;
+    }
+    return nodes.map((node) => {
+      const isRoot = node.id === activeFocusId;
+      const inChain = focusedChain.nodeIds.has(node.id);
+      return {
+        ...node,
+        className: isRoot ? 'is-focused-root' : inChain ? 'is-focused-chain' : 'is-dimmed',
+      };
+    });
+  }, [nodes, focusedChain, activeFocusId]);
+
+  const displayEdges = useMemo(() => {
+    if (!focusedChain) {
+      return edges;
+    }
+    return edges.map((edge) => {
+      const inChain = focusedChain.edgeIds.has(edge.id);
+      const edgeMeta = edge.data as { rawLabel?: string } | undefined;
+      return {
+        ...edge,
+        animated: inChain,
+        label: inChain ? edgeMeta?.rawLabel : undefined,
+        style: {
+          ...edge.style,
+          strokeWidth: inChain ? 2.4 : 1.1,
+          opacity: inChain ? 1 : 0.04,
+        },
+        zIndex: inChain ? 20 : 0,
+      };
+    });
+  }, [edges, focusedChain]);
+
+  const lockedFocusNode = useMemo(
+    () => (lockedFocusId ? filteredGraph.nodes.find((n) => n.id === lockedFocusId) ?? null : null),
+    [lockedFocusId, filteredGraph.nodes]
+  );
+
   const handleNodeClick = useCallback((_event: React.MouseEvent, node: Node<ArchNodeData>) => {
+    setLockedFocusId(node.id);
     vscodeBridge.postMessage({
       type: 'OPEN_FILE',
       payload: {
@@ -150,6 +221,18 @@ function ArchFlowCanvas() {
         lineNumber: node.data.lineNumber,
       },
     });
+  }, []);
+
+  const handleNodeMouseEnter = useCallback((_event: React.MouseEvent, node: Node<ArchNodeData>) => {
+    setHoveredNodeId(node.id);
+  }, []);
+
+  const handleNodeMouseLeave = useCallback((_event: React.MouseEvent, node: Node<ArchNodeData>) => {
+    setHoveredNodeId((prev) => (prev === node.id ? null : prev));
+  }, []);
+
+  const handlePaneClick = useCallback(() => {
+    setLockedFocusId(null);
   }, []);
 
   const handleRescan = useCallback(() => {
@@ -222,6 +305,22 @@ function ArchFlowCanvas() {
           </div>
 
           <div className="toolbar-actions">
+            {lockedFocusNode && focusedChain && (
+              <div className="focus-pill" title="Haz clic en el fondo o presiona Esc para salir del modo Focus">
+                <span className="focus-pill-label">
+                  Foco: <strong>{lockedFocusNode.label}</strong> ({focusedChain.nodeIds.size})
+                </span>
+                <button
+                  type="button"
+                  className="focus-pill-clear"
+                  onClick={() => setLockedFocusId(null)}
+                  aria-label="Salir del modo Focus"
+                >
+                  ×
+                </button>
+              </div>
+            )}
+
             {recentActivityCount > 0 && (
               <div className="agent-pulse-indicator" title="Archivos creados o editados en los últimos 30 segundos">
                 <span className="pulse-dot" />
@@ -367,14 +466,17 @@ function ArchFlowCanvas() {
           </div>
         ) : (
           <ReactFlow
-            nodes={nodes}
-            edges={edges}
+            nodes={displayNodes}
+            edges={displayEdges}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onNodeClick={handleNodeClick}
+            onNodeMouseEnter={handleNodeMouseEnter}
+            onNodeMouseLeave={handleNodeMouseLeave}
+            onPaneClick={handlePaneClick}
             nodeTypes={nodeTypes}
             fitView
-            minZoom={0.2}
+            minZoom={0.15}
             maxZoom={1.75}
             proOptions={{ hideAttribution: true }}
           >

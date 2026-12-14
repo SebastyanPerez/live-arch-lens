@@ -20,6 +20,63 @@ const EDGE_COLORS: Record<ArchEdgeData['kind'], string> = {
 };
 
 /**
+ * Calcula toda la cadena arquitectónica conectada (upstream + downstream)
+ * a partir de un nodo seleccionado o bajo el cursor.
+ */
+export function computeConnectedChain(
+  focusNodeId: string,
+  edges: Pick<ArchEdgeData, 'id' | 'source' | 'target'>[]
+): { nodeIds: Set<string>; edgeIds: Set<string> } {
+  const nodeIds = new Set<string>([focusNodeId]);
+  const edgeIds = new Set<string>();
+
+  const outgoing = new Map<string, typeof edges>();
+  const incoming = new Map<string, typeof edges>();
+
+  for (const edge of edges) {
+    const outList = outgoing.get(edge.source) ?? [];
+    outList.push(edge);
+    outgoing.set(edge.source, outList);
+
+    const inList = incoming.get(edge.target) ?? [];
+    inList.push(edge);
+    incoming.set(edge.target, inList);
+  }
+
+  // BFS hacia abajo (Service -> Model)
+  const downQueue: string[] = [focusNodeId];
+  const downVisited = new Set<string>([focusNodeId]);
+  while (downQueue.length > 0) {
+    const current = downQueue.shift()!;
+    for (const edge of outgoing.get(current) ?? []) {
+      edgeIds.add(edge.id);
+      nodeIds.add(edge.target);
+      if (!downVisited.has(edge.target)) {
+        downVisited.add(edge.target);
+        downQueue.push(edge.target);
+      }
+    }
+  }
+
+  // BFS hacia arriba (Endpoint -> Frontend)
+  const upQueue: string[] = [focusNodeId];
+  const upVisited = new Set<string>([focusNodeId]);
+  while (upQueue.length > 0) {
+    const current = upQueue.shift()!;
+    for (const edge of incoming.get(current) ?? []) {
+      edgeIds.add(edge.id);
+      nodeIds.add(edge.source);
+      if (!upVisited.has(edge.source)) {
+        upVisited.add(edge.source);
+        upQueue.push(edge.source);
+      }
+    }
+  }
+
+  return { nodeIds, edgeIds };
+}
+
+/**
  * Construye nodos y aristas de React Flow aplicando auto-layout jerárquico Dagre (LR).
  */
 export function buildLayoutedElements(
@@ -81,6 +138,7 @@ export function buildLayoutedElements(
   });
 
   const nodeMap = new Map(sortedNodes.map((n) => [n.id, n]));
+  const isDenseGraph = validEdges.length > 40;
 
   const flowEdges: Edge[] = validEdges.map((edge) => {
     const sourceNode = nodeMap.get(edge.source);
@@ -92,12 +150,19 @@ export function buildLayoutedElements(
       id: edge.id,
       source: edge.source,
       target: edge.target,
-      type: 'smoothstep',
+      type: 'default',
       animated: Boolean(edge.animated || isHot),
-      label: edge.label,
+      label: isDenseGraph && !isHot ? undefined : edge.label,
+      data: {
+        kind: edge.kind,
+        rawLabel: edge.label,
+        isHot,
+        baseAnimated: Boolean(edge.animated || isHot),
+      },
       style: {
         stroke: strokeColor,
-        strokeWidth: isHot ? 2.2 : edge.kind === 'HTTP' ? 1.9 : 1.5,
+        strokeWidth: isHot ? 2.2 : edge.kind === 'HTTP' ? 1.8 : 1.35,
+        opacity: isHot ? 0.95 : isDenseGraph ? 0.24 : 0.72,
       },
       labelStyle: {
         fill: '#E2E8F0',
