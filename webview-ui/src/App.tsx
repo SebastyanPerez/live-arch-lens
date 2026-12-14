@@ -3,6 +3,7 @@ import {
   Background,
   BackgroundVariant,
   Controls,
+  Edge,
   MiniMap,
   Node,
   NodeTypes,
@@ -38,7 +39,7 @@ function ArchFlowCanvas() {
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<ArchNodeData>>([]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const { fitView } = useReactFlow();
 
   // Escuchar mensajes entrantes desde el Extension Host
