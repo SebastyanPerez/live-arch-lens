@@ -1,0 +1,95 @@
+<svg width="900" height="230" viewBox="0 0 900 230" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <style>
+      .mono { font: 600 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .card-title { font: 700 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif; fill: #F1F5F9; }
+      .card-path { font: 400 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #94A3B8; }
+      .flow-anim { stroke-dasharray: 5 5; animation: flowMove 1.4s linear infinite; }
+      .pulse-card { animation: cardGlow 2.2s ease-in-out infinite; }
+      @keyframes flowMove {
+        to { stroke-dashoffset: -20; }
+      }
+      @keyframes cardGlow {
+        0%, 100% { stroke: #FBBF24; stroke-opacity: 0.65; }
+        50% { stroke: #FBBF24; stroke-opacity: 1; }
+      }
+    </style>
+  </defs>
+
+  <rect width="900" height="230" rx="14" fill="#0B0E14" stroke="#1E293B" stroke-width="1.5"/>
+
+  <!-- Subtle background dots -->
+  <g fill="#202938">
+    <circle cx="60" cy="40" r="1.2"/><circle cx="140" cy="40" r="1.2"/><circle cx="220" cy="40" r="1.2"/>
+    <circle cx="300" cy="40" r="1.2"/><circle cx="380" cy="40" r="1.2"/><circle cx="460" cy="40" r="1.2"/>
+    <circle cx="540" cy="40" r="1.2"/><circle cx="620" cy="40" r="1.2"/><circle cx="700" cy="40" r="1.2"/>
+    <circle cx="780" cy="40" r="1.2"/><circle cx="840" cy="40" r="1.2"/>
+  </g>
+
+  <!-- Edges -->
+  <path id="edge1" d="M 210 115 C 235 115, 240 115, 265 115" stroke="#38BDF8" stroke-width="2" class="flow-anim"/>
+  <path id="edge2" d="M 445 115 C 470 115, 475 115, 500 115" stroke="#FBBF24" stroke-width="2.2" class="flow-anim"/>
+  <path id="edge3" d="M 680 115 C 705 115, 710 115, 735 115" stroke="#34D399" stroke-width="2" class="flow-anim"/>
+
+  <!-- Traveling light packets -->
+  <circle r="3.5" fill="#38BDF8">
+    <animateMotion dur="1.8s" repeatCount="indefinite" path="M 210 115 C 235 115, 240 115, 265 115"/>
+  </circle>
+  <circle r="3.5" fill="#FBBF24">
+    <animateMotion dur="1.8s" repeatCount="indefinite" begin="0.4s" path="M 445 115 C 470 115, 475 115, 500 115"/>
+  </circle>
+  <circle r="3.5" fill="#34D399">
+    <animateMotion dur="1.8s" repeatCount="indefinite" begin="0.8s" path="M 680 115 C 705 115, 710 115, 735 115"/>
+  </circle>
+
+  <!-- Node 1: FRONTEND -->
+  <g transform="translate(30, 62)">
+    <rect width="180" height="106" rx="11" fill="#141A26" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="1.3"/>
+    <rect x="12" y="12" width="66" height="18" rx="9" fill="#38BDF8" fill-opacity="0.14"/>
+    <text x="21" y="24" class="mono" fill="#38BDF8">FRONTEND</text>
+    <text x="148" y="24" class="mono" fill="#64748B">L16</text>
+    <text x="12" y="52" class="card-title">CheckoutScreen</text>
+    <text x="12" y="70" class="card-path">lib/screens/checkout.dart</text>
+    <rect x="12" y="80" width="156" height="16" rx="4" fill="#0D121A" stroke="#202938"/>
+    <text x="18" y="91" class="mono" fill="#94A3B8">Flutter Widget</text>
+  </g>
+
+  <!-- Node 2: ENDPOINT -->
+  <g transform="translate(265, 62)">
+    <rect width="180" height="106" rx="11" fill="#141A26" stroke="#F59E0B" stroke-opacity="0.45" stroke-width="1.3"/>
+    <rect x="12" y="12" width="66" height="18" rx="9" fill="#F59E0B" fill-opacity="0.14"/>
+    <text x="21" y="24" class="mono" fill="#F59E0B">ENDPOINT</text>
+    <text x="148" y="24" class="mono" fill="#64748B">L15</text>
+    <text x="12" y="52" class="card-title">PaymentController</text>
+    <text x="12" y="70" class="card-path">.../PaymentController.java</text>
+    <rect x="12" y="80" width="156" height="16" rx="4" fill="#0D121A" stroke="#202938"/>
+    <text x="18" y="91" class="mono" fill="#94A3B8">POST /api/payments/:id</text>
+  </g>
+
+  <!-- Node 3: SERVICE (Active Agent Pulse) -->
+  <g transform="translate(500, 62)">
+    <rect width="180" height="106" rx="11" fill="#192131" stroke-width="2" class="pulse-card"/>
+    <rect x="12" y="12" width="58" height="18" rx="9" fill="#A78BFA" fill-opacity="0.16"/>
+    <text x="20" y="24" class="mono" fill="#A78BFA">SERVICE</text>
+    <rect x="108" y="12" width="60" height="18" rx="9" fill="#FBBF24" fill-opacity="0.18" stroke="#FBBF24" stroke-opacity="0.5"/>
+    <text x="117" y="24" class="mono" fill="#FDE68A">Editado</text>
+    <text x="12" y="52" class="card-title">PaymentServiceImpl</text>
+    <text x="12" y="70" class="card-path">.../PaymentServiceImpl.java</text>
+    <rect x="12" y="80" width="156" height="16" rx="4" fill="#0D121A" stroke="#202938"/>
+    <text x="18" y="91" class="mono" fill="#94A3B8">Business Logic</text>
+  </g>
+
+  <!-- Node 4: MODEL -->
+  <g transform="translate(735, 62)">
+    <rect width="135" height="106" rx="11" fill="#141A26" stroke="#34D399" stroke-opacity="0.45" stroke-width="1.3"/>
+    <rect x="12" y="12" width="52" height="18" rx="9" fill="#34D399" fill-opacity="0.14"/>
+    <text x="20" y="24" class="mono" fill="#34D399">MODEL</text>
+    <text x="12" y="52" class="card-title">PaymentEntity</text>
+    <text x="12" y="70" class="card-path">@Table("payments")</text>
+    <rect x="12" y="80" width="111" height="16" rx="4" fill="#0D121A" stroke="#202938"/>
+    <text x="18" y="91" class="mono" fill="#94A3B8">JPA Entity</text>
+  </g>
+
+  <!-- Caption -->
+  <text x="450" y="206" text-anchor="middle" class="card-path">Clic en cualquier nodo para saltar al archivo y línea exacta · Pulso automático por 30s al editar</text>
+</svg>
