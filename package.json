@@ -1,0 +1,101 @@
+{
+  "name": "live-arch-lens",
+  "displayName": "Live Arch Lens",
+  "description": "Real-time architectural layer and data-flow visualizer with AI agent activity pulse and bidirectional code navigation.",
+  "version": "0.1.0",
+  "publisher": "live-arch-lens",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other",
+    "Programming Languages"
+  ],
+  "keywords": [
+    "architecture",
+    "diagram",
+    "react-flow",
+    "ai-agent",
+    "dependency-graph",
+    "antigravity",
+    "openvsx"
+  ],
+  "activationEvents": [
+    "onCommand:liveArchLens.open",
+    "onView:liveArchLens.sidebarView"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "liveArchLens.open",
+        "title": "Open Architecture Map (Editor Tab)",
+        "category": "Live Arch Lens",
+        "icon": "$(type-hierarchy-sub)"
+      },
+      {
+        "command": "liveArchLens.rescan",
+        "title": "Rescan Workspace Architecture",
+        "category": "Live Arch Lens",
+        "icon": "$(refresh)"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "live-arch-lens",
+          "title": "Live Arch Lens",
+          "icon": "media/arch-lens-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "live-arch-lens": [
+        {
+          "type": "webview",
+          "id": "liveArchLens.sidebarView",
+          "name": "Architecture Flow"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "liveArchLens.open",
+          "when": "view == liveArchLens.sidebarView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "liveArchLens.rescan",
+          "when": "view == liveArchLens.sidebarView",
+          "group": "navigation@2"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "node esbuild.js --production",
+    "build": "node esbuild.js",
+    "watch": "node esbuild.js --watch",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p webview-ui/tsconfig.json",
+    "package": "vsce package --no-dependencies"
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "^1.1.4",
+    "@xyflow/react": "^12.4.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.10",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.2.1",
+    "esbuild": "^0.24.2",
+    "typescript": "^5.7.2"
+  }
+}

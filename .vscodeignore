@@ -1,0 +1,12 @@
+.vscode/**
+.git/**
+src/**
+webview-ui/**
+demo-workspace/**
+node_modules/**
+tsconfig.json
+esbuild.js
+.gitignore
+*.ts
+*.tsx
+*.map
