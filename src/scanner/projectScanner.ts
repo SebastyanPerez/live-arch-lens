@@ -242,7 +242,8 @@ function joinRoutePaths(prefix: string, subPath: string): string {
 export class ProjectScanner {
   constructor(private readonly activityTracker: ActivityTracker) {}
 
-  public async scanWorkspace(workspaceRoot: string): Promise<ArchGraphPayload> {
+  public async scanWorkspace(rawWorkspaceRoot: string): Promise<ArchGraphPayload> {
+    const workspaceRoot = path.resolve(rawWorkspaceRoot);
     const startedAt = Date.now();
     const candidateFiles: string[] = [];
 
@@ -638,12 +639,29 @@ export class ProjectScanner {
       }
     }
 
-    // 3. FRONTEND: Componentes React (.tsx/.jsx), hooks, vistas, o módulos cliente con fetch/axios
+    // 3. SERVICE: Clases *Service, *_service.py, repositorios, casos de uso, lógica de negocio (prioridad sobre clientes genéricos .ts)
+    const serviceDecoratorMatch = REGEX_PATTERNS.serviceDecorators.exec(content);
+    if (
+      ext !== '.tsx' &&
+      ext !== '.jsx' &&
+      (serviceDecoratorMatch ||
+        /(?:service|usecase|repository|manager|provider|processor|engine|worker)$/i.test(baseNameNoExt) ||
+        /_(?:service|usecase|repo|repository|manager|engine)$/.test(lowerBase) ||
+        /(?:^|\/)(?:services|usecases|repositories|business|core|logic)\//.test(lowerRel))
+    ) {
+      return {
+        layer: 'SERVICE',
+        lineNumber: serviceDecoratorMatch ? getLineNumberAt(content, serviceDecoratorMatch.index) : undefined,
+        summary: 'Business Logic / Service',
+      };
+    }
+
+    // 4. FRONTEND: Componentes React (.tsx/.jsx), hooks, vistas, o módulos cliente con fetch/axios
     if (
       ext === '.tsx' ||
       ext === '.jsx' ||
       REGEX_PATTERNS.reactImportOrHook.test(content) ||
-      (ext !== '.java' && ext !== '.py' && REGEX_PATTERNS.jsxTag.test(content)) ||
+      (ext === '.js' && REGEX_PATTERNS.jsxTag.test(content)) ||
       /(?:^|\/)(?:components|pages|views|screens|hooks|frontend|client|ui)\//.test(lowerRel) ||
       httpCalls.length > 0
     ) {
@@ -658,21 +676,6 @@ export class ProjectScanner {
         layer: 'FRONTEND',
         lineNumber: httpCalls[0]?.lineNumber,
         summary: callSummary,
-      };
-    }
-
-    // 4. SERVICE: Clases *Service, *_service.py, repositorios, casos de uso, lógica de negocio
-    const serviceDecoratorMatch = REGEX_PATTERNS.serviceDecorators.exec(content);
-    if (
-      serviceDecoratorMatch ||
-      /(?:service|usecase|repository|manager|provider|processor|engine|worker|helper)$/i.test(baseNameNoExt) ||
-      /_(?:service|usecase|repo|repository|manager|engine)$/.test(lowerBase) ||
-      /(?:^|\/)(?:services|usecases|repositories|business|core|logic)\//.test(lowerRel)
-    ) {
-      return {
-        layer: 'SERVICE',
-        lineNumber: serviceDecoratorMatch ? getLineNumberAt(content, serviceDecoratorMatch.index) : undefined,
-        summary: 'Business Logic / Service',
       };
     }
 
