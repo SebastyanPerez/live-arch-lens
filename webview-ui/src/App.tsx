@@ -101,7 +101,11 @@ function ArchFlowCanvas() {
     const q = searchQuery.trim().toLowerCase();
 
     const visibleNodes = graph.nodes.filter((node) => {
-      if (!enabledLayers.has(node.layer)) {
+      const isHttpBridgeService =
+        preset === 'FRONTEND_API' &&
+        node.layer === 'SERVICE' &&
+        Boolean(node.httpCalls && node.httpCalls.length > 0);
+      if (!enabledLayers.has(node.layer) && !isHttpBridgeService) {
         return false;
       }
       if (!q) {
@@ -352,7 +356,7 @@ function ArchFlowCanvas() {
             </div>
             <p className="empty-desc">
               {graph.nodes.length === 0
-                ? 'Crea o abre un proyecto con componentes React (.tsx/.jsx), rutas API, servicios (*Service) o modelos/entidades para visualizar el flujo en tiempo real.'
+                ? 'Abre un proyecto en Flutter/Dart, Java (Spring Boot), Python (FastAPI/Django/Flask) o React/TS para visualizar sus capas y flujo de datos en tiempo real.'
                 : 'Prueba limpiando el término de búsqueda o habilitando todas las capas arquitectónicas.'}
             </p>
             {graph.nodes.length > 0 && (
