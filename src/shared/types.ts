@@ -1,0 +1,83 @@
+export type ArchLayer = 'FRONTEND' | 'ENDPOINT' | 'SERVICE' | 'MODEL';
+
+export type ChangeKind = 'created' | 'modified' | 'idle';
+
+export type LayerFilterPreset = 'ALL' | 'FRONTEND_API' | 'BACKEND_ONLY';
+
+export interface HttpCallRef {
+  method: string;
+  rawPath: string;
+  normalizedPath: string;
+  lineNumber: number;
+}
+
+export interface EndpointRouteRef {
+  method: string;
+  rawPath: string;
+  normalizedPath: string;
+  lineNumber: number;
+}
+
+export interface ArchNodeData extends Record<string, unknown> {
+  id: string;
+  label: string;
+  layer: ArchLayer;
+  filePath: string;
+  relativePath: string;
+  lineNumber: number;
+  lastModified: number;
+  recentlyModified: boolean;
+  changeKind: ChangeKind;
+  summary?: string;
+  routes?: EndpointRouteRef[];
+  httpCalls?: HttpCallRef[];
+  symbols?: string[];
+}
+
+export interface ArchEdgeData {
+  id: string;
+  source: string;
+  target: string;
+  kind: 'HTTP' | 'IMPORT' | 'INJECTION' | 'REFERENCE';
+  label?: string;
+  animated?: boolean;
+}
+
+export interface ArchGraphPayload {
+  workspaceName: string;
+  scannedAt: number;
+  scanDurationMs: number;
+  totalFilesScanned: number;
+  nodes: ArchNodeData[];
+  edges: ArchEdgeData[];
+}
+
+export type ExtensionToWebviewMessage =
+  | {
+      type: 'GRAPH_UPDATED';
+      payload: ArchGraphPayload;
+    }
+  | {
+      type: 'SCAN_STATUS';
+      payload: {
+        scanning: boolean;
+      };
+    };
+
+export type WebviewToExtensionMessage =
+  | {
+      type: 'READY';
+    }
+  | {
+      type: 'REQUEST_RESCAN';
+    }
+  | {
+      type: 'OPEN_FILE';
+      payload: {
+        filePath: string;
+        lineNumber: number;
+      };
+    }
+  | {
+      type: 'OPEN_IN_PANEL';
+    };
