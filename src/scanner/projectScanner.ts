@@ -282,6 +282,140 @@ export function normalizeHttpRoute(rawRoute: string): string {
   return '/' + segments.join('/');
 }
 
+const TECHNICAL_PATH_SEGMENTS = new Set([
+  'src',
+  'main',
+  'java',
+  'kotlin',
+  'resources',
+  'lib',
+  'app',
+  'apps',
+  'com',
+  'org',
+  'net',
+  'io',
+  'co',
+  'pe',
+  'es',
+  'api',
+  'apis',
+  'rest',
+  'controller',
+  'controllers',
+  'route',
+  'routes',
+  'router',
+  'routers',
+  'endpoint',
+  'endpoints',
+  'handler',
+  'handlers',
+  'service',
+  'services',
+  'serviceimpl',
+  'usecase',
+  'usecases',
+  'repository',
+  'repositories',
+  'repo',
+  'repos',
+  'model',
+  'models',
+  'entity',
+  'entities',
+  'schema',
+  'schemas',
+  'dto',
+  'dtos',
+  'domain',
+  'data',
+  'presentation',
+  'infrastructure',
+  'application',
+  'frontend',
+  'backend',
+  'client',
+  'ui',
+  'components',
+  'pages',
+  'views',
+  'screens',
+  'widgets',
+  'hooks',
+  'bloc',
+  'blocs',
+  'cubit',
+  'cubits',
+  'providers',
+  'datasources',
+  'impl',
+  'db',
+  'database',
+  'logic',
+  'utils',
+  'helpers',
+  'common',
+  'shared',
+  'config',
+]);
+
+const EXPLICIT_DOMAIN_CONTAINERS = new Set([
+  'features',
+  'feature',
+  'modules',
+  'module',
+  'domains',
+  'packages',
+  'apps',
+  'microservices',
+]);
+
+/**
+ * Infiere el módulo o dominio de negocio de un archivo a partir de su ruta relativa,
+ * ignorando carpetas técnicas de lenguaje o capa arquitectónica.
+ */
+export function inferModuleName(relativePath: string): string {
+  const dirs = relativePath.split('/').slice(0, -1).filter(Boolean);
+  if (dirs.length === 0) {
+    return 'root';
+  }
+
+  // 1. Marcadores explícitos tipo features/<dominio>, modules/<dominio>, apps/<dominio>
+  for (let i = 0; i < dirs.length - 1; i++) {
+    if (EXPLICIT_DOMAIN_CONTAINERS.has(dirs[i].toLowerCase())) {
+      return dirs[i + 1];
+    }
+  }
+
+  // 2. Paquetes Java/Spring: .../java/<tld>/<org>/<dominio>/... (o <tld>/<org>/<app>/<dominio>)
+  const javaIdx = dirs.findIndex((d) => d.toLowerCase() === 'java');
+  if (javaIdx !== -1) {
+    for (const offset of [3, 4]) {
+      if (dirs.length > javaIdx + offset) {
+        const candidate = dirs[javaIdx + offset];
+        if (!TECHNICAL_PATH_SEGMENTS.has(candidate.toLowerCase())) {
+          return candidate;
+        }
+      }
+    }
+  }
+
+  // 3. Primer segmento de carpeta que no sea puramente técnico/capa
+  for (const seg of dirs) {
+    if (!TECHNICAL_PATH_SEGMENTS.has(seg.toLowerCase())) {
+      return seg;
+    }
+  }
+
+  // 4. Fallback al primer segmento significativo o 'core'
+  const first = dirs[0].toLowerCase();
+  if (first !== 'src' && first !== 'lib' && first !== 'app') {
+    return dirs[0];
+  }
+  return 'core';
+}
+
 function joinRoutePaths(prefix: string, subPath: string): string {
   const a = prefix.trim().replace(/\/+$/, '');
   const b = subPath.trim().replace(/^\/+/, '');
@@ -420,6 +554,7 @@ export class ProjectScanner {
 
     const activity = this.activityTracker.resolveState(absPath, mtimeMs, now);
     const label = this.buildNodeLabel(baseName, baseNameNoExt, ext, symbols, layer);
+    const moduleName = inferModuleName(relativePath);
 
     const importSpecifiers = this.extractImports(content, ext);
     const referencedTokens = this.extractIdentifierTokens(content);
@@ -428,6 +563,7 @@ export class ProjectScanner {
       id: relativePath,
       label,
       layer,
+      moduleName,
       filePath: absPath,
       relativePath,
       lineNumber: effectiveLine,

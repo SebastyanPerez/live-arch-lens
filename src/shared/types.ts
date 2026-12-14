@@ -22,6 +22,7 @@ export interface ArchNodeData extends Record<string, unknown> {
   id: string;
   label: string;
   layer: ArchLayer;
+  moduleName: string;
   filePath: string;
   relativePath: string;
   lineNumber: number;
