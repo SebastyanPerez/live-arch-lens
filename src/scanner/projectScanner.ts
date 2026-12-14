@@ -21,7 +21,18 @@ const IGNORED_DIRS = new Set([
   '.venv',
   'venv',
   '__pycache__',
+  '.pytest_cache',
+  '.mypy_cache',
   'target',
+  '.gradle',
+  '.mvn',
+  '.dart_tool',
+  '.pub-cache',
+  '.fvm',
+  'Pods',
+  'DerivedData',
+  'CMakeFiles',
+  'ephemeral',
   '.next',
   'out',
   'coverage',
@@ -35,13 +46,33 @@ const SUPPORTED_EXTENSIONS = new Set([
   '.tsx',
   '.js',
   '.jsx',
+  '.dart',
   '.py',
   '.java',
   '.prisma',
   '.sql',
 ]);
 
-const IGNORED_FILE_SUFFIXES = ['.d.ts', '.min.js', '.bundle.js', '.spec.ts', '.test.ts', '.spec.tsx', '.test.tsx'];
+const IGNORED_FILE_SUFFIXES = [
+  '.d.ts',
+  '.min.js',
+  '.bundle.js',
+  '.spec.ts',
+  '.test.ts',
+  '.spec.tsx',
+  '.test.tsx',
+  '.g.dart',
+  '.freezed.dart',
+  '.gr.dart',
+  '.mocks.dart',
+  '_test.dart',
+  'generated_plugin_registrant.dart',
+  'firebase_options.dart',
+  'mainactivity.java',
+  'generatedpluginregistrant.java',
+  'test.java',
+  'tests.java',
+];
 
 interface ParsedFileRecord {
   node: ArchNodeData;
@@ -56,10 +87,15 @@ interface ParsedFileRecord {
  * Expresiones regulares estructuradas por dominio semántico
  */
 const REGEX_PATTERNS = {
-  // Llamadas HTTP en Frontend (fetch, axios, apiClient)
+  // Llamadas HTTP en Frontend / Mobile / Clientes (fetch, axios, Flutter http/Dio, Python requests/httpx)
   fetchCall: /\bfetch\s*\(\s*[`'"]([^`'"]+)[`'"]\s*(?:,\s*\{[\s\S]{0,180}?method\s*:\s*['"]([A-Za-z]+)['"])?/g,
-  axiosMethodCall: /\b(?:axios|api|http|client)\s*\.\s*(get|post|put|delete|patch)\s*(?:<[^>]+>)?\s*\(\s*[`'"]([^`'"]+)[`'"]/gi,
+  httpClientMethodCall:
+    /\b(?:_?(?:axios|dio|api|apiClient|http|httpClient|client|requests|httpx|session))\s*\.\s*(get|post|put|delete|patch)\s*(?:<[\s\S]{1,80}?>)?\s*\(\s*[`'"]([^`'"]+)[`'"]/gi,
   axiosConfigCall: /\baxios\s*\(\s*\{[\s\S]{0,200}?url\s*:\s*[`'"]([^`'"]+)[`'"][\s\S]{0,200}?(?:method\s*:\s*['"]([A-Za-z]+)['"])?/gi,
+  dartUriParseCall:
+    /\b(?:_?(?:http|client|httpClient|api))\s*\.\s*(get|post|put|delete|patch)\s*\(\s*Uri\.parse\s*\(\s*['"]([^'"]+)['"]\s*\)/gi,
+  dartUriAuthorityCall:
+    /\b(?:_?(?:http|client|httpClient|api))\s*\.\s*(get|post|put|delete|patch)\s*\(\s*Uri\.https?\s*\(\s*[^,]+,\s*['"]([^'"]+)['"]/gi,
 
   // Endpoints Backend: Express / Fastify / Koa / Hono
   expressRoute: /\b(?:router|app|server|api)\s*\.\s*(get|post|put|delete|patch)\s*\(\s*[`'"]([^`'"]+)[`'"]/gi,
@@ -68,38 +104,51 @@ const REGEX_PATTERNS = {
   // NestJS Controllers & Decorators
   nestController: /@Controller\s*\(\s*(?:[`'"]([^`'"]*)[`'"])?\s*\)/,
   nestMethod: /@(Get|Post|Put|Delete|Patch)\s*\(\s*(?:[`'"]([^`'"]*)[`'"])?\s*\)/g,
-  // Spring Boot (Java)
-  springRequestMapping: /@(?:RestController|Controller|RequestMapping)\b(?:[\s\S]{0,80}?@RequestMapping\s*\(\s*(?:value\s*=\s*)?"([^"]+)")?/,
-  springMethodMapping: /@(Get|Post|Put|Delete|Patch)Mapping\s*(?:\(\s*(?:value\s*=\s*|path\s*=\s*)?"([^"]*)"\s*\))?/g,
-  // FastAPI / Flask (Python)
+  // Spring Boot & Jakarta JAX-RS (Java)
+  springClassMapping: /@(?:RequestMapping|Path)\s*\(\s*(?:(?:value|path)\s*=\s*)?"([^"]+)"/,
+  springMethodMapping: /@(Get|Post|Put|Delete|Patch)Mapping\s*(?:\(\s*(?:(?:value|path)\s*=\s*)?"([^"]*)"[^)]*\))?/g,
+  springGenericRequestMapping:
+    /@RequestMapping\s*\([^)]*?(?:(?:value|path)\s*=\s*)?"([^"]+)"[^)]*?RequestMethod\.(GET|POST|PUT|DELETE|PATCH)/g,
+  jaxRsMethod: /@(GET|POST|PUT|DELETE|PATCH)\b(?:[\s\S]{0,120}?@Path\s*\(\s*"([^"]+)"\s*\))?/g,
+  // FastAPI / Flask / Django (Python)
   pythonFastApiRoute: /@(?:app|router|api|bp)\s*\.\s*(get|post|put|delete|patch)\s*\(\s*['"]([^'"]+)['"]/gi,
   pythonFlaskRoute: /@(?:app|bp|blueprint)\s*\.\s*route\s*\(\s*['"]([^'"]+)['"](?:[\s\S]{0,80}?methods\s*=\s*\[\s*['"]([A-Za-z]+)['"])?/gi,
+  pythonDjangoUrlPath: /\b(?:path|re_path)\s*\(\s*['"]([^'"]+)['"]\s*,/g,
+  pythonDrfApiView: /@api_view\s*\(\s*\[([^\]]+)\]\s*\)|\bclass\s+[A-Za-z0-9_]+\s*\([^)]*\b(?:APIView|ViewSet|ModelViewSet|GenericAPIView|ListCreateAPIView|RetrieveUpdateDestroyAPIView)\b/,
 
-  // Servicios / Lógica de Negocio
-  serviceDecorators: /@(?:Service|Injectable|Component)\b/,
+  // Servicios / Lógica de Negocio (Spring, NestJS, Flutter Bloc/Riverpod/Provider/GetX)
+  serviceDecorators: /@(?:Service|Injectable|Component|Repository)\b/,
+  javaSpringRepository: /\bextends\s+(?:JpaRepository|CrudRepository|MongoRepository|PagingAndSortingRepository|ReactiveCrudRepository)\b/,
+  dartStateOrServiceClass:
+    /\bclass\s+[A-Za-z0-9_]+\s+extends\s+(?:ChangeNotifier|StateNotifier|Notifier|AsyncNotifier|Bloc|Cubit|GetxController|GetxService)\b/,
   classOrFunctionDecl:
-    /(?:export\s+(?:default\s+)?)?(?:abstract\s+)?(?:class|function|interface)\s+([A-Za-z0-9_]+)|(?:export\s+)?const\s+([A-Za-z0-9_]+)\s*=\s*(?:async\s*)?\(|^\s*(?:async\s+)?def\s+([A-Za-z0-9_]+)\s*\(|^\s*class\s+([A-Za-z0-9_]+)/gm,
+    /(?:export\s+(?:default\s+)?)?(?:abstract\s+)?(?:class|function|interface|record|mixin)\s+([A-Za-z0-9_]+)|(?:export\s+)?const\s+([A-Za-z0-9_]+)\s*=\s*(?:async\s*)?\(|^\s*(?:async\s+)?def\s+([A-Za-z0-9_]+)\s*\(|^\s*(?:public\s+|abstract\s+|final\s+|sealed\s+)*(?:class|interface|record|mixin)\s+([A-Za-z0-9_]+)/gm,
 
-  // Modelos / Base de datos
-  ormEntityDecorators: /@(?:Entity|Table|Document|Schema)\b/,
-  typeormColumn: /@(?:PrimaryGeneratedColumn|PrimaryColumn|Column|ManyToOne|OneToMany)\b/,
-  pythonOrmModel: /\bclass\s+([A-Za-z0-9_]+)\s*\(\s*(?:Base|BaseModel|SQLModel|db\.Model|Model|Document)\s*\)/,
+  // Modelos / Base de datos (JPA, TypeORM, SQLAlchemy, Pydantic, Django ORM, Prisma, SQL, Dart Models)
+  ormEntityDecorators: /@(?:Entity|Table|Embeddable|MappedSuperclass|Document|Schema|JsonSerializable|freezed|HiveType)\b/,
+  typeormColumn: /@(?:PrimaryGeneratedColumn|PrimaryColumn|Id|GeneratedValue|Column|ManyToOne|OneToMany)\b/,
+  pythonOrmModel: /\bclass\s+([A-Za-z0-9_]+)\s*\([^)]*\b(?:Base|BaseModel|SQLModel|models\.Model|db\.Model|Model|Document)\b[^)]*\)/,
   pythonSqlAlchemyTable: /__tablename__\s*=\s*['"]([^'"]+)['"]/,
+  dartJsonModel: /\bfactory\s+[A-Za-z0-9_]+\.fromJson\s*\(|\bMap<String,\s*dynamic>\s+toJson\s*\(/,
   prismaModel: /^\s*model\s+([A-Za-z0-9_]+)\s*\{/gm,
   sqlCreateTable: /\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`"']?([A-Za-z0-9_]+)[`"']?/gi,
   drizzleOrMongooseSchema: /\b(?:pgTable|mysqlTable|sqliteTable|new\s+(?:mongoose\.)?Schema)\s*\(\s*['"]([^'"]+)['"]/,
 
-  // React / Frontend signals
+  // Frontend signals (React & Flutter Widgets)
   reactImportOrHook: /\bfrom\s+['"]react['"]|\buse(?:State|Effect|Memo|Callback|Ref|Context|Reducer|Query|Mutation)\s*\(/,
   jsxTag: /<[A-Z][A-Za-z0-9_.]*\b|<div\b|<section\b|<main\b|<button\b|<form\b/,
+  flutterWidget:
+    /\bextends\s+(?:StatelessWidget|StatefulWidget|ConsumerWidget|ConsumerStatefulWidget|HookWidget|HookConsumerWidget|GetView|InheritedWidget)\b|\bWidget\s+build\s*\(\s*BuildContext\b|\brunApp\s*\(/,
 
-  // Imports y dependencias entre módulos
+  // Imports y dependencias entre módulos (ES/TS, Dart, Python, Java)
   esImport: /\bimport\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]|\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+  dartImport: /^\s*(?:import|export)\s+['"]([^'"]+)['"]/gm,
   pythonFromImport: /^\s*from\s+([A-Za-z0-9_.]+)\s+import\s+([^\n#]+)/gm,
   pythonDirectImport: /^\s*import\s+([A-Za-z0-9_.]+)/gm,
   javaImport: /^\s*import\s+(?:static\s+)?([A-Za-z0-9_.]+)\s*;/gm,
   javaFieldInjection: /\b(?:private|protected|public)\s+(?:final\s+)?([A-Z][A-Za-z0-9_]+)\s+[a-z][A-Za-z0-9_]*\s*;/g,
   tsConstructorInjection: /\b(?:private|public|protected|readonly)\s+[a-z][A-Za-z0-9_]*\s*:\s*([A-Z][A-Za-z0-9_]+)/g,
+  classImplements: /\bclass\s+[A-Za-z0-9_]+(?:\s+extends\s+[A-Za-z0-9_<>]+)?\s+implements\s+([A-Za-z0-9_,\s<>]+)/g,
 };
 
 /**
@@ -203,8 +252,8 @@ export function normalizeHttpRoute(rawRoute: string): string {
   let clean = rawRoute.trim();
   // Remover protocolo y host si existe
   clean = clean.replace(/^https?:\/\/[^/]+/i, '');
-  // Remover variables de entorno al inicio tipo ${API_URL}/orders
-  clean = clean.replace(/^\$\{[^}]+\}/, '');
+  // Remover variables de entorno o interpolación base al inicio (${API_URL}/orders, $baseUrl/orders, $_apiUrl/orders)
+  clean = clean.replace(/^\$(?:\{[^}]+\}|[A-Za-z_][A-Za-z0-9_]*)/, '');
   // Remover query string y hash
   clean = clean.split('?')[0].split('#')[0];
 
@@ -219,6 +268,7 @@ export function normalizeHttpRoute(rawRoute: string): string {
       if (
         seg.startsWith(':') ||
         /^\$\{.+\}$/.test(seg) ||
+        /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(seg) ||
         /^\{.+\}$/.test(seg) ||
         /^<.+>$/.test(seg) ||
         /^\[.+\]$/.test(seg) ||
@@ -430,14 +480,24 @@ export class ProjectScanner {
       pushCall(match[2] || 'GET', match[1], match.index);
     }
 
-    const axiosMethodRe = new RegExp(REGEX_PATTERNS.axiosMethodCall.source, 'gi');
-    while ((match = axiosMethodRe.exec(content)) !== null) {
+    const clientMethodRe = new RegExp(REGEX_PATTERNS.httpClientMethodCall.source, 'gi');
+    while ((match = clientMethodRe.exec(content)) !== null) {
       pushCall(match[1], match[2], match.index);
     }
 
     const axiosCfgRe = new RegExp(REGEX_PATTERNS.axiosConfigCall.source, 'gi');
     while ((match = axiosCfgRe.exec(content)) !== null) {
       pushCall(match[2] || 'GET', match[1], match.index);
+    }
+
+    const dartUriParseRe = new RegExp(REGEX_PATTERNS.dartUriParseCall.source, 'gi');
+    while ((match = dartUriParseRe.exec(content)) !== null) {
+      pushCall(match[1], match[2], match.index);
+    }
+
+    const dartUriAuthRe = new RegExp(REGEX_PATTERNS.dartUriAuthorityCall.source, 'gi');
+    while ((match = dartUriAuthRe.exec(content)) !== null) {
+      pushCall(match[1], match[2], match.index);
     }
 
     return calls;
@@ -493,20 +553,38 @@ export class ProjectScanner {
       }
     }
 
-    // 2. Spring Boot (Java)
+    // 2. Spring Boot & Jakarta JAX-RS (Java)
     if (ext === '.java') {
-      const springCtrl = REGEX_PATTERNS.springRequestMapping.exec(content);
-      if (springCtrl || /@(?:Get|Post|Put|Delete|Patch)Mapping\b/.test(content)) {
-        const basePrefix = springCtrl?.[1] || '';
+      const headerBeforeClass = content.split(/\bclass\s+/)[0] || content;
+      const springCtrl = REGEX_PATTERNS.springClassMapping.exec(headerBeforeClass);
+      const basePrefix = springCtrl?.[1] || '';
+
+      if (
+        springCtrl ||
+        /@(?:RestController|Controller|Path)\b/.test(content) ||
+        /@(?:Get|Post|Put|Delete|Patch)Mapping\b/.test(content)
+      ) {
         const springMethodRe = new RegExp(REGEX_PATTERNS.springMethodMapping.source, 'g');
         while ((match = springMethodRe.exec(content)) !== null) {
+          const full = joinRoutePaths(basePrefix, match[2] || '');
+          addRoute(match[1], full, match.index);
+        }
+
+        const springGenericRe = new RegExp(REGEX_PATTERNS.springGenericRequestMapping.source, 'g');
+        while ((match = springGenericRe.exec(content)) !== null) {
+          const full = joinRoutePaths(basePrefix, match[1] || '');
+          addRoute(match[2], full, match.index);
+        }
+
+        const jaxRsRe = new RegExp(REGEX_PATTERNS.jaxRsMethod.source, 'g');
+        while ((match = jaxRsRe.exec(content)) !== null) {
           const full = joinRoutePaths(basePrefix, match[2] || '');
           addRoute(match[1], full, match.index);
         }
       }
     }
 
-    // 3. FastAPI / Flask (Python)
+    // 3. FastAPI / Flask / Django (Python)
     if (ext === '.py') {
       const fastApiRe = new RegExp(REGEX_PATTERNS.pythonFastApiRoute.source, 'gi');
       while ((match = fastApiRe.exec(content)) !== null) {
@@ -516,6 +594,15 @@ export class ProjectScanner {
       const flaskRe = new RegExp(REGEX_PATTERNS.pythonFlaskRoute.source, 'gi');
       while ((match = flaskRe.exec(content)) !== null) {
         addRoute(match[2] || 'GET', match[1], match.index);
+      }
+
+      if (/(?:^|\/)urls\.py$/i.test(relativePath)) {
+        const djangoUrlRe = new RegExp(REGEX_PATTERNS.pythonDjangoUrlPath.source, 'g');
+        while ((match = djangoUrlRe.exec(content)) !== null) {
+          if (!match[1].startsWith('admin')) {
+            addRoute('ALL', match[1], match.index);
+          }
+        }
       }
     }
 
@@ -597,31 +684,36 @@ export class ProjectScanner {
       REGEX_PATTERNS.typeormColumn.exec(content) ??
       REGEX_PATTERNS.pythonOrmModel.exec(content) ??
       REGEX_PATTERNS.pythonSqlAlchemyTable.exec(content) ??
-      REGEX_PATTERNS.drizzleOrMongooseSchema.exec(content);
+      REGEX_PATTERNS.drizzleOrMongooseSchema.exec(content) ??
+      (ext === '.dart' ? REGEX_PATTERNS.dartJsonModel.exec(content) : null);
 
     if (
       entityMatch ||
-      /(?:^|\/)(?:models|entities|schemas|domain|db|database)\//.test(lowerRel) ||
-      /(?:model|entity|schema|table)$/i.test(baseNameNoExt)
+      /(?:^|\/)(?:models|entities|schemas|dtos|domain\/entities|data\/models|db|database)\//.test(lowerRel) ||
+      /(?:model|entity|schema|table|dto)$/i.test(baseNameNoExt) ||
+      /_(?:model|entity|schema|dto)$/.test(lowerBase)
     ) {
       return {
         layer: 'MODEL',
         lineNumber: entityMatch ? getLineNumberAt(content, entityMatch.index) : undefined,
-        summary: 'Data Model / Entity',
+        summary: ext === '.dart' ? 'Flutter / Dart Model' : 'Data Model / Entity',
       };
     }
 
-    // 2. ENDPOINT: Rutas HTTP declaradas o controladores API
+    // 2. ENDPOINT: Rutas HTTP declaradas o controladores API (excluyendo controladores de UI en Flutter)
+    const pythonDrfMatch = ext === '.py' ? REGEX_PATTERNS.pythonDrfApiView.exec(content) : null;
     if (
-      routes.length > 0 ||
-      /(?:controller|router|routes|endpoint|handler)$/i.test(baseNameNoExt) ||
-      /(?:^|\/)(?:controllers|routes|routers|endpoints|api)\//.test(lowerRel)
+      ext !== '.dart' &&
+      (routes.length > 0 ||
+        pythonDrfMatch ||
+        /(?:controller|router|routes|endpoint|handler|viewset)$/i.test(baseNameNoExt) ||
+        /(?:^|\/)(?:controllers|routes|routers|endpoints|api)\//.test(lowerRel))
     ) {
-      // Excluir clientes HTTP de frontend ubicados en `src/api/client.ts` que solo hacen fetch/axios
       const looksLikeFrontendApiClient =
         routes.length === 0 &&
+        !pythonDrfMatch &&
         httpCalls.length > 0 &&
-        !/@(?:RestController|Controller)\b/.test(content);
+        !/@(?:RestController|Controller|Path)\b/.test(content);
 
       if (!looksLikeFrontendApiClient) {
         const routeSummary =
@@ -630,51 +722,83 @@ export class ProjectScanner {
                 .slice(0, 2)
                 .map((r) => `${r.method} ${r.rawPath}`)
                 .join(' · ')
-            : 'API Controller';
+            : pythonDrfMatch
+              ? 'Django REST View'
+              : 'API Controller';
         return {
           layer: 'ENDPOINT',
-          lineNumber: routes[0]?.lineNumber,
+          lineNumber: routes[0]?.lineNumber ?? (pythonDrfMatch ? getLineNumberAt(content, pythonDrfMatch.index) : undefined),
           summary: routeSummary,
         };
       }
     }
 
-    // 3. SERVICE: Clases *Service, *_service.py, repositorios, casos de uso, lógica de negocio (prioridad sobre clientes genéricos .ts)
-    const serviceDecoratorMatch = REGEX_PATTERNS.serviceDecorators.exec(content);
+    // 3. SERVICE: Servicios Java/Python/TS y Capa de Lógica/Estado/Repositorios en Flutter (Bloc, Cubit, Provider, Dio Service)
+    const serviceDecoratorMatch =
+      REGEX_PATTERNS.serviceDecorators.exec(content) ??
+      (ext === '.java' ? REGEX_PATTERNS.javaSpringRepository.exec(content) : null) ??
+      (ext === '.dart' ? REGEX_PATTERNS.dartStateOrServiceClass.exec(content) : null);
+
+    const isFlutterWidgetFile = ext === '.dart' && REGEX_PATTERNS.flutterWidget.test(content);
+
     if (
       ext !== '.tsx' &&
       ext !== '.jsx' &&
+      !isFlutterWidgetFile &&
       (serviceDecoratorMatch ||
-        /(?:service|usecase|repository|manager|provider|processor|engine|worker)$/i.test(baseNameNoExt) ||
-        /_(?:service|usecase|repo|repository|manager|engine)$/.test(lowerBase) ||
-        /(?:^|\/)(?:services|usecases|repositories|business|core|logic)\//.test(lowerRel))
+        /(?:service|serviceimpl|usecase|repository|repo|manager|provider|bloc|cubit|notifier|processor|engine|worker|datasource)$/i.test(
+          baseNameNoExt
+        ) ||
+        /_(?:service|usecase|repo|repository|manager|provider|bloc|cubit|notifier|controller|datasource|api)$/.test(
+          lowerBase
+        ) ||
+        /(?:^|\/)(?:services|usecases|repositories|bloc|blocs|cubit|cubits|providers|controllers|datasources|business|core|logic)\//.test(
+          lowerRel
+        ))
     ) {
+      const serviceSummary =
+        httpCalls.length > 0
+          ? `${httpCalls.length} HTTP call${httpCalls.length > 1 ? 's' : ''} (${httpCalls[0].method} ${httpCalls[0].normalizedPath})`
+          : ext === '.dart'
+            ? 'Flutter Service / State'
+            : 'Business Logic / Service';
+
       return {
         layer: 'SERVICE',
-        lineNumber: serviceDecoratorMatch ? getLineNumberAt(content, serviceDecoratorMatch.index) : undefined,
-        summary: 'Business Logic / Service',
+        lineNumber:
+          httpCalls[0]?.lineNumber ??
+          (serviceDecoratorMatch ? getLineNumberAt(content, serviceDecoratorMatch.index) : undefined),
+        summary: serviceSummary,
       };
     }
 
-    // 4. FRONTEND: Componentes React (.tsx/.jsx), hooks, vistas, o módulos cliente con fetch/axios
+    // 4. FRONTEND: Flutter Widgets/Screens (.dart), Componentes React (.tsx/.jsx) o clientes HTTP
+    const flutterWidgetMatch = ext === '.dart' ? REGEX_PATTERNS.flutterWidget.exec(content) : null;
     if (
       ext === '.tsx' ||
       ext === '.jsx' ||
+      Boolean(flutterWidgetMatch) ||
       REGEX_PATTERNS.reactImportOrHook.test(content) ||
       (ext === '.js' && REGEX_PATTERNS.jsxTag.test(content)) ||
-      /(?:^|\/)(?:components|pages|views|screens|hooks|frontend|client|ui)\//.test(lowerRel) ||
+      /(?:^|\/)(?:components|pages|views|screens|widgets|presentation|hooks|frontend|client|ui)\//.test(
+        lowerRel
+      ) ||
       httpCalls.length > 0
     ) {
       const callSummary =
         httpCalls.length > 0
           ? `${httpCalls.length} HTTP call${httpCalls.length > 1 ? 's' : ''} (${httpCalls[0].method} ${httpCalls[0].normalizedPath})`
-          : ext === '.tsx' || ext === '.jsx'
-            ? 'React Component'
-            : 'Frontend Client';
+          : ext === '.dart'
+            ? 'Flutter Widget / Screen'
+            : ext === '.tsx' || ext === '.jsx'
+              ? 'React Component'
+              : 'Frontend Client';
 
       return {
         layer: 'FRONTEND',
-        lineNumber: httpCalls[0]?.lineNumber,
+        lineNumber:
+          httpCalls[0]?.lineNumber ??
+          (flutterWidgetMatch ? getLineNumberAt(content, flutterWidgetMatch.index) : undefined),
         summary: callSummary,
       };
     }
@@ -714,6 +838,14 @@ export class ProjectScanner {
         const target = match[1] || match[2];
         if (target) {
           specs.push(target);
+        }
+      }
+    } else if (ext === '.dart') {
+      const dartRe = new RegExp(REGEX_PATTERNS.dartImport.source, 'gm');
+      while ((match = dartRe.exec(content)) !== null) {
+        const spec = match[1];
+        if (spec && !spec.startsWith('dart:') && !spec.startsWith('package:flutter/')) {
+          specs.push(spec);
         }
       }
     } else if (ext === '.py') {
@@ -831,9 +963,32 @@ export class ProjectScanner {
       }
     }
 
-    // 2. Emparejar Imports resueltos (TS/JS/Python/Java) e Inyecciones (Endpoint -> Service -> Model, Frontend -> Frontend/Service)
+    // 2. Emparejar Interfaces -> Implementaciones (Java Spring `*ServiceImpl` y Flutter Clean Architecture `*RepositoryImpl`)
+    const implementedInterfacesByNode = new Map<string, Set<string>>();
+    for (const rec of records) {
+      const implInterfaces = this.extractImplementedInterfaces(rec.content);
+      if (implInterfaces.length === 0) {
+        continue;
+      }
+      const targetInterfaceNodeIds = new Set<string>();
+      for (const ifaceName of implInterfaces) {
+        const candidates = recordsBySymbol.get(ifaceName) ?? [];
+        for (const ifaceRec of candidates) {
+          if (ifaceRec.node.id !== rec.node.id && ifaceRec.node.layer === rec.node.layer) {
+            targetInterfaceNodeIds.add(ifaceRec.node.id);
+            addEdge(ifaceRec.node, rec.node, 'INJECTION', 'impl');
+          }
+        }
+      }
+      if (targetInterfaceNodeIds.size > 0) {
+        implementedInterfacesByNode.set(rec.node.id, targetInterfaceNodeIds);
+      }
+    }
+
+    // 3. Emparejar Imports resueltos (TS/JS/Dart/Python/Java) e Inyecciones (Endpoint -> Service -> Model, Frontend -> Service)
     for (const sourceRec of records) {
       const sourceDir = path.dirname(sourceRec.node.filePath);
+      const implementedByThis = implementedInterfacesByNode.get(sourceRec.node.id);
 
       for (const spec of sourceRec.importSpecifiers) {
         const resolvedTarget = this.resolveImportTarget(
@@ -845,6 +1000,10 @@ export class ProjectScanner {
           recordByNoExtAbs
         );
         if (resolvedTarget) {
+          // Evitar ciclo inverso Impl -> Interface cuando ya trazamos Interface -> Impl
+          if (implementedByThis?.has(resolvedTarget.node.id)) {
+            continue;
+          }
           addEdge(sourceRec.node, resolvedTarget.node, 'IMPORT');
         }
       }
@@ -932,6 +1091,28 @@ export class ProjectScanner {
       return direct;
     }
 
+    // Dart / Flutter (`package:my_app/services/auth_service.dart` o rutas relativas `../models/user.dart`)
+    if (ext === '.dart') {
+      if (specifier.startsWith('package:')) {
+        const slashIdx = specifier.indexOf('/');
+        if (slashIdx === -1) {
+          return undefined;
+        }
+        const libSubPath = specifier.slice(slashIdx + 1).replace(/\.dart$/i, '');
+        const expectedSuffix = path.join('lib', ...libSubPath.split('/')).toLowerCase();
+        for (const [noExtPath, rec] of recordByNoExtAbs.entries()) {
+          if (noExtPath.endsWith(expectedSuffix)) {
+            return rec;
+          }
+        }
+        return undefined;
+      }
+
+      const resolvedDart = path.normalize(path.resolve(sourceDir, specifier));
+      const noExtDart = resolvedDart.replace(/\.dart$/i, '').toLowerCase();
+      return recordByAbsPath.get(resolvedDart) ?? recordByNoExtAbs.get(noExtDart);
+    }
+
     // Python dotted module paths (`from app.services.order_service import OrderService`)
     if (ext === '.py') {
       const cleanSpec = specifier.replace(/^\.+/, '');
@@ -977,6 +1158,22 @@ export class ProjectScanner {
     return Array.from(names);
   }
 
+  private extractImplementedInterfaces(content: string): string[] {
+    const names = new Set<string>();
+    let match: RegExpExecArray | null;
+    const implRe = new RegExp(REGEX_PATTERNS.classImplements.source, 'g');
+    while ((match = implRe.exec(content)) !== null) {
+      const rawList = match[1].replace(/<[^>]*>/g, '');
+      for (const part of rawList.split(',')) {
+        const clean = part.trim().split(/\s+/)[0];
+        if (clean && /^[A-Z]/.test(clean)) {
+          names.add(clean);
+        }
+      }
+    }
+    return Array.from(names);
+  }
+
   private isValidArchitecturalFlow(from: ArchLayer, to: ArchLayer): boolean {
     const rank: Record<ArchLayer, number> = {
       FRONTEND: 0,
@@ -989,6 +1186,7 @@ export class ProjectScanner {
 
   private isAdjacentDownstreamLayer(from: ArchLayer, to: ArchLayer): boolean {
     return (
+      (from === 'FRONTEND' && to === 'SERVICE') ||
       (from === 'ENDPOINT' && (to === 'SERVICE' || to === 'MODEL')) ||
       (from === 'SERVICE' && to === 'MODEL')
     );
