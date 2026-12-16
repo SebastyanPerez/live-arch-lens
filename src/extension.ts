@@ -28,6 +28,7 @@ class ArchLensController implements vscode.Disposable {
   private debounceTimer: NodeJS.Timeout | undefined;
   private pulseExpiryTimer: NodeJS.Timeout | undefined;
   private isScanning = false;
+  private rescanQueued = false;
 
   constructor(private readonly extensionUri: vscode.Uri) {
     this.setupWatchers();
@@ -88,16 +89,15 @@ class ArchLensController implements vscode.Disposable {
   }
 
   public async triggerScan(): Promise<void> {
-    if (this.activeWebviews.size === 0 && !this.latestGraph) {
-      // Si aún no hay vistas abiertas, igual permitimos precalentar bajo demanda
-    }
     if (this.isScanning) {
+      this.rescanQueued = true;
       return;
     }
 
-    const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-    if (!workspaceFolder) {
+    const workspaceFolders = vscode.workspace.workspaceFolders;
+    if (!workspaceFolders || workspaceFolders.length === 0) {
       const emptyPayload: ArchGraphPayload = {
+        hasWorkspace: false,
         workspaceName: 'Sin Workspace Abierto',
         scannedAt: Date.now(),
         scanDurationMs: 0,
@@ -113,17 +113,26 @@ class ArchLensController implements vscode.Disposable {
     this.isScanning = true;
     this.broadcast({ type: 'SCAN_STATUS', payload: { scanning: true } });
 
+    let hadError = false;
     try {
-      const graph = await this.scanner.scanWorkspace(workspaceFolder.uri.fsPath);
+      const roots = workspaceFolders.map((folder) => folder.uri.fsPath);
+      const graph = await this.scanner.scanWorkspaces(roots);
       this.latestGraph = graph;
       this.broadcast({ type: 'GRAPH_UPDATED', payload: graph });
       this.schedulePulseExpiryIfNeeded(graph);
     } catch (error) {
+      hadError = true;
       const message = error instanceof Error ? error.message : String(error);
       void vscode.window.showErrorMessage(`Live Arch Lens: Error escaneando workspace (${message})`);
     } finally {
       this.isScanning = false;
-      this.broadcast({ type: 'SCAN_STATUS', payload: { scanning: false } });
+      const shouldRescan = this.rescanQueued && !hadError;
+      this.rescanQueued = false;
+      if (shouldRescan) {
+        void this.triggerScan();
+      } else {
+        this.broadcast({ type: 'SCAN_STATUS', payload: { scanning: false } });
+      }
     }
   }
 
