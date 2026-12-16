@@ -656,14 +656,18 @@ function ArchFlowCanvas() {
         {graph && filteredGraph.nodes.length === 0 ? (
           <div className="empty-state">
             <div className="empty-title">
-              {graph.nodes.length === 0
-                ? 'No se detectaron módulos arquitectónicos en este workspace'
-                : 'Ningún nodo coincide con el filtro actual'}
+              {graph.hasWorkspace === false
+                ? 'Ningún workspace o carpeta abierta'
+                : graph.nodes.length === 0
+                  ? 'No se detectaron módulos arquitectónicos en este workspace'
+                  : 'Ningún nodo coincide con el filtro actual'}
             </div>
             <p className="empty-desc">
-              {graph.nodes.length === 0
-                ? 'Abre un proyecto en Flutter/Dart, Java (Spring Boot), Python (FastAPI/Django/Flask) o React/TS para visualizar sus capas y flujo de datos en tiempo real.'
-                : 'Prueba limpiando el término de búsqueda o habilitando todas las capas arquitectónicas.'}
+              {graph.hasWorkspace === false
+                ? 'Abre una carpeta o proyecto en VS Code / Antigravity para visualizar sus capas y flujo de datos en tiempo real.'
+                : graph.nodes.length === 0
+                  ? 'Abre un proyecto en Flutter/Dart, Java (Spring Boot), Python (FastAPI/Django/Flask) o React/TS para visualizar sus capas y flujo de datos en tiempo real.'
+                  : 'Prueba limpiando el término de búsqueda o habilitando todas las capas arquitectónicas.'}
             </p>
             {graph.nodes.length > 0 && (
               <button type="button" className="action-btn" onClick={handleResetFilters}>
