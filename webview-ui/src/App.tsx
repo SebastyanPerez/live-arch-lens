@@ -55,6 +55,8 @@ function ArchFlowCanvas() {
   const [lockedFocusId, setLockedFocusId] = useState<string | null>(null);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const hasAutoPickedMode = useRef<boolean>(false);
+  const hoverTimerRef = useRef<number | null>(null);
+  const isInteractingRef = useRef<boolean>(false);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<AnyCanvasNodeData>>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
@@ -113,7 +115,12 @@ function ArchFlowCanvas() {
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+      }
+    };
   }, []);
 
   // Aplicar filtros rápidos por capa
@@ -231,7 +238,9 @@ function ArchFlowCanvas() {
     return undefined;
   }, [filteredGraph, isMacroModuleView, setNodes, setEdges, fitView]);
 
-  const activeFocusId = lockedFocusId ?? hoveredNodeId;
+  // En grafos densos (> 80 nodos), el hover solo muestra el tooltip sin recalcular Focus Mode
+  const isDenseNodeGraph = filteredGraph.nodes.length > 80;
+  const activeFocusId = isDenseNodeGraph ? lockedFocusId : (lockedFocusId ?? hoveredNodeId);
 
   useEffect(() => {
     if (lockedFocusId && !nodes.some((n) => n.id === lockedFocusId)) {
@@ -337,12 +346,45 @@ function ArchFlowCanvas() {
     });
   }, []);
 
-  const handleNodeMouseEnter = useCallback((_event: React.MouseEvent, node: Node<AnyCanvasNodeData>) => {
-    setHoveredNodeId(node.id);
+  const clearHoverTimer = useCallback(() => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
   }, []);
 
-  const handleNodeMouseLeave = useCallback((_event: React.MouseEvent, node: Node<AnyCanvasNodeData>) => {
-    setHoveredNodeId((prev) => (prev === node.id ? null : prev));
+  const handleNodeMouseEnter = useCallback(
+    (_event: React.MouseEvent, node: Node<AnyCanvasNodeData>) => {
+      if (isInteractingRef.current) {
+        return;
+      }
+      clearHoverTimer();
+      hoverTimerRef.current = window.setTimeout(() => {
+        hoverTimerRef.current = null;
+        if (!isInteractingRef.current) {
+          setHoveredNodeId(node.id);
+        }
+      }, 180);
+    },
+    [clearHoverTimer]
+  );
+
+  const handleNodeMouseLeave = useCallback(
+    (_event: React.MouseEvent, node: Node<AnyCanvasNodeData>) => {
+      clearHoverTimer();
+      setHoveredNodeId((prev) => (prev === node.id ? null : prev));
+    },
+    [clearHoverTimer]
+  );
+
+  const handleInteractionStart = useCallback(() => {
+    isInteractingRef.current = true;
+    clearHoverTimer();
+    setHoveredNodeId(null);
+  }, [clearHoverTimer]);
+
+  const handleInteractionEnd = useCallback(() => {
+    isInteractingRef.current = false;
   }, []);
 
   const handlePaneClick = useCallback(() => {
@@ -684,6 +726,10 @@ function ArchFlowCanvas() {
             onNodeClick={handleNodeClick}
             onNodeMouseEnter={handleNodeMouseEnter}
             onNodeMouseLeave={handleNodeMouseLeave}
+            onMoveStart={handleInteractionStart}
+            onMoveEnd={handleInteractionEnd}
+            onNodeDragStart={handleInteractionStart}
+            onNodeDragStop={handleInteractionEnd}
             onPaneClick={handlePaneClick}
             nodeTypes={nodeTypes}
             fitView

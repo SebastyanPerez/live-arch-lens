@@ -789,7 +789,9 @@ body,
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
 }
 
+.react-flow__edge,
 .react-flow__edge-path {
+  pointer-events: none;
   transition: opacity 160ms ease, stroke-width 160ms ease;
 }
 
