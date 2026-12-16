@@ -468,7 +468,9 @@ function ArchFlowCanvas() {
                   strokeLinejoin="round"
                 />
               </svg>
-              <span>Re-escanear</span>
+              <span>
+                <span className="btn-label">Re-escanear</span>
+              </span>
             </button>
 
             <button
@@ -698,6 +700,102 @@ function ArchFlowCanvas() {
               maskColor="rgba(9, 12, 17, 0.76)"
             />
           </ReactFlow>
+        )}
+
+        {lockedFocusNode && focusedChain && (
+          <aside className="focus-inspector" aria-label="Inspector de nodo enfocado">
+            <div className="inspector-header">
+              <span className={`layer-badge ${LAYER_META[lockedFocusNode.layer].className}`}>
+                {LAYER_META[lockedFocusNode.layer].title}
+              </span>
+              <span className="inspector-module">{lockedFocusNode.moduleName}</span>
+              <button
+                type="button"
+                className="inspector-close"
+                onClick={() => setLockedFocusId(null)}
+                aria-label="Cerrar inspector y salir de foco"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="inspector-title">{lockedFocusNode.label}</div>
+            <div className="inspector-path">{lockedFocusNode.relativePath}</div>
+
+            {lockedFocusNode.routes && lockedFocusNode.routes.length > 0 && (
+              <div className="inspector-list">
+                {lockedFocusNode.routes.slice(0, 4).map((r, i) => (
+                  <span key={i} className="inspector-chip is-route">
+                    {r.method} {r.rawPath}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {lockedFocusNode.httpCalls && lockedFocusNode.httpCalls.length > 0 && (
+              <div className="inspector-list">
+                {lockedFocusNode.httpCalls.slice(0, 3).map((c, i) => (
+                  <span key={i} className="inspector-chip is-http">
+                    {c.method} {c.normalizedPath}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {lockedFocusNode.symbols && lockedFocusNode.symbols.length > 0 && (
+              <div className="inspector-symbols">
+                {lockedFocusNode.symbols.slice(0, 4).map((sym) => (
+                  <span key={sym} className="inspector-symbol">
+                    {sym}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="inspector-footer">
+              <span className="inspector-chain-count">
+                {focusedChain.nodeIds.size} nodos en cadena
+              </span>
+              <button
+                type="button"
+                className="inspector-open-btn"
+                onClick={() =>
+                  vscodeBridge.postMessage({
+                    type: 'OPEN_FILE',
+                    payload: {
+                      filePath: lockedFocusNode.filePath,
+                      lineNumber: lockedFocusNode.lineNumber,
+                    },
+                  })
+                }
+              >
+                Ir a L{lockedFocusNode.lineNumber} →
+              </button>
+            </div>
+          </aside>
+        )}
+
+        {graph && graph.nodes.length > 0 && (
+          <div className="canvas-legend" aria-label="Leyenda de conexiones">
+            <span className="legend-item">
+              <span className="legend-line is-http" />
+              HTTP
+            </span>
+            <span className="legend-item">
+              <span className="legend-line is-import" />
+              Import
+            </span>
+            <span className="legend-item">
+              <span className="legend-line is-injection" />
+              Inyección
+            </span>
+            <span className="legend-item">
+              <span className="legend-line is-reference" />
+              Referencia
+            </span>
+            <span className="legend-sep">·</span>
+            <span className="legend-hint">Clic: abrir código · Esc: limpiar foco</span>
+          </div>
         )}
       </main>
     </div>
