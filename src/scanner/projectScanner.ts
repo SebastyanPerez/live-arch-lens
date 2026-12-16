@@ -109,7 +109,7 @@ const REGEX_PATTERNS = {
   springClassMapping: /@(?:RequestMapping|Path)\s*\(\s*(?:(?:value|path)\s*=\s*)?"([^"]+)"/,
   springMethodMapping: /@(Get|Post|Put|Delete|Patch)Mapping\s*(?:\(\s*(?:(?:value|path)\s*=\s*)?"([^"]*)"[^)]*\))?/g,
   springGenericRequestMapping:
-    /@RequestMapping\s*\([^)]*?(?:(?:value|path)\s*=\s*)?"([^"]+)"[^)]*?RequestMethod\.(GET|POST|PUT|DELETE|PATCH)/g,
+    /@RequestMapping\s*\([^)\n]{0,120}?(?:(?:value|path)\s*=\s*)?"([^"]+)"[^)\n]{0,120}?RequestMethod\.(GET|POST|PUT|DELETE|PATCH)/g,
   jaxRsMethod: /@(GET|POST|PUT|DELETE|PATCH)\b(?:[\s\S]{0,120}?@Path\s*\(\s*"([^"]+)"\s*\))?/g,
   // FastAPI / Flask / Django (Python)
   pythonFastApiRoute: /@(?:app|router|api|bp)\s*\.\s*(get|post|put|delete|patch)\s*\(\s*['"]([^'"]+)['"]/gi,
@@ -123,7 +123,7 @@ const REGEX_PATTERNS = {
   dartStateOrServiceClass:
     /\bclass\s+[A-Za-z0-9_]+\s+extends\s+(?:ChangeNotifier|StateNotifier|Notifier|AsyncNotifier|Bloc|Cubit|GetxController|GetxService)\b/,
   classOrFunctionDecl:
-    /(?:export\s+(?:default\s+)?)?(?:abstract\s+)?(?:class|function|interface|record|mixin)\s+([A-Za-z0-9_]+)|(?:export\s+)?const\s+([A-Za-z0-9_]+)\s*=\s*(?:async\s*)?\(|^\s*(?:async\s+)?def\s+([A-Za-z0-9_]+)\s*\(|^\s*(?:public\s+|abstract\s+|final\s+|sealed\s+)*(?:class|interface|record|mixin)\s+([A-Za-z0-9_]+)/gm,
+    /(?:export\s+(?:default\s+)?)?(?:abstract\s+)?(?:class|function|interface|record|mixin)\s+([A-Za-z0-9_]+)|(?:export\s+)?const\s+([A-Za-z0-9_]+)\s*=\s*(?:async\s*)?\(|^\s*(?:async\s+)?def\s+([A-Za-z0-9_]+)\s*\(|^\s*(?:(?:public|abstract|final|sealed)\s+){0,3}(?:class|interface|record|mixin)\s+([A-Za-z0-9_]+)/gm,
 
   // Modelos / Base de datos (JPA, TypeORM, SQLAlchemy, Pydantic, Django ORM, Prisma, SQL, Dart Models)
   ormEntityDecorators: /@(?:Entity|Table|Embeddable|MappedSuperclass|Document|Schema|JsonSerializable|freezed|HiveType)\b/,
@@ -1400,29 +1400,34 @@ export class ProjectScanner {
       }
     };
 
-    let match: RegExpExecArray | null;
-    if (ext === '.py') {
-      const re = /^\s*(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/gm;
-      while ((match = re.exec(content)) !== null) {
-        pushMethod(match[1]);
+    const lines = content.split(/\r?\n/);
+
+    const pyRe = /^\s*(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/;
+    const javaRe =
+      /^\s*(?:public|protected)\s+(?:static\s+)?(?:synchronized\s+)?[A-Za-z0-9_<>\[\],]+\s+([a-z][A-Za-z0-9_]*)\s*\(/;
+    const dartRe =
+      /^\s*(?:Future<[^>\n]{1,60}>|Stream<[^>\n]{1,60}>|void|bool|int|double|String|Map<[^>\n]{1,60}>|List<[^>\n]{1,60}>|[A-Z][A-Za-z0-9_?<>]{0,40})\s+([a-z][A-Za-z0-9_]*)\s*\(/;
+    const jsFnRe = /^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/;
+    const jsMethodRe =
+      /^\s*(?:public\s+|export\s+)?(?:async\s+)?([a-z][A-Za-z0-9_]*)\s*\([^)\n]{0,120}\)\s*(?::\s*[^{\n]{1,80})?\{/;
+
+    for (const line of lines) {
+      if (line.length > 300) {
+        continue;
       }
-    } else if (ext === '.java') {
-      const re =
-        /^\s*(?:public|protected)\s+(?:static\s+)?(?:synchronized\s+)?[A-Za-z0-9_<>\[\],\s]+\s+([a-z][A-Za-z0-9_]*)\s*\(/gm;
-      while ((match = re.exec(content)) !== null) {
-        pushMethod(match[1]);
+      if (methods.length >= 6) {
+        break;
       }
-    } else if (ext === '.dart') {
-      const re =
-        /^\s*(?:Future<[^>]+>|Stream<[^>]+>|void|bool|int|double|String|Map<[^>]+>|List<[^>]+>|[A-Z][A-Za-z0-9_?<>]*)\s+([a-z][A-Za-z0-9_]*)\s*\(/gm;
-      while ((match = re.exec(content)) !== null) {
-        pushMethod(match[1]);
-      }
-    } else {
-      const re =
-        /(?:^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(|^\s*(?:public\s+|export\s+)?(?:async\s+)?([a-z][A-Za-z0-9_]*)\s*\([^)]*\)\s*(?::\s*[^{]+)?\{)/gm;
-      while ((match = re.exec(content)) !== null) {
-        pushMethod(match[1] || match[2]);
+
+      if (ext === '.py') {
+        pushMethod(pyRe.exec(line)?.[1]);
+      } else if (ext === '.java') {
+        pushMethod(javaRe.exec(line)?.[1]);
+      } else if (ext === '.dart') {
+        pushMethod(dartRe.exec(line)?.[1]);
+      } else {
+        const match = jsFnRe.exec(line) ?? jsMethodRe.exec(line);
+        pushMethod(match?.[1]);
       }
     }
 
