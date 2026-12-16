@@ -3,6 +3,8 @@
 src/**
 webview-ui/**
 demo-workspace/**
+test/**
+dist-test/**
 node_modules/**
 README.md
 DESIGN.md

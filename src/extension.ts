@@ -7,6 +7,7 @@ import {
   ProjectScanner,
   RECENT_ACTIVITY_WINDOW_MS,
 } from './scanner/projectScanner';
+import { isPathInsideRoots } from './shared/pathSecurity';
 import {
   ArchGraphPayload,
   ExtensionToWebviewMessage,
@@ -275,12 +276,10 @@ class ArchLensController implements vscode.Disposable {
     if (!folders || folders.length === 0) {
       return false;
     }
-    const resolvedTarget = path.resolve(targetPath);
-    return folders.some((folder) => {
-      const resolvedRoot = path.resolve(folder.uri.fsPath);
-      const rel = path.relative(resolvedRoot, resolvedTarget);
-      return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-    });
+    return isPathInsideRoots(
+      targetPath,
+      folders.map((folder) => folder.uri.fsPath)
+    );
   }
 
   private async navigateToCode(filePath: string, lineNumber: number): Promise<void> {
