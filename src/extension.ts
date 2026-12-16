@@ -1,4 +1,5 @@
 import * as crypto from 'crypto';
+import * as path from 'path';
 import * as vscode from 'vscode';
 import {
   ActivityTracker,
@@ -36,8 +37,7 @@ class ArchLensController implements vscode.Disposable {
     webview.options = {
       enableScripts: true,
       localResourceRoots: [
-        vscode.Uri.joinPath(this.extensionUri, 'dist'),
-        vscode.Uri.joinPath(this.extensionUri, 'media'),
+        vscode.Uri.joinPath(this.extensionUri, 'dist', 'webview'),
       ],
     };
 
@@ -71,8 +71,7 @@ class ArchLensController implements vscode.Disposable {
         enableScripts: true,
         retainContextWhenHidden: true,
         localResourceRoots: [
-          vscode.Uri.joinPath(this.extensionUri, 'dist'),
-          vscode.Uri.joinPath(this.extensionUri, 'media'),
+          vscode.Uri.joinPath(this.extensionUri, 'dist', 'webview'),
         ],
       }
     );
@@ -219,6 +218,10 @@ class ArchLensController implements vscode.Disposable {
     webview: vscode.Webview,
     message: WebviewToExtensionMessage
   ): Promise<void> {
+    if (!message || typeof message !== 'object' || typeof message.type !== 'string') {
+      return;
+    }
+
     switch (message.type) {
       case 'READY': {
         if (this.latestGraph) {
@@ -242,15 +245,45 @@ class ArchLensController implements vscode.Disposable {
       }
 
       case 'OPEN_FILE': {
-        await this.navigateToCode(message.payload.filePath, message.payload.lineNumber);
+        const payload = (message as { payload?: { filePath?: unknown; lineNumber?: unknown } }).payload;
+        if (
+          !payload ||
+          typeof payload.filePath !== 'string' ||
+          payload.filePath.trim().length === 0 ||
+          typeof payload.lineNumber !== 'number' ||
+          !Number.isFinite(payload.lineNumber)
+        ) {
+          return;
+        }
+        await this.navigateToCode(payload.filePath, payload.lineNumber);
         break;
       }
     }
   }
 
+  private isPathInsideWorkspace(targetPath: string): boolean {
+    const folders = vscode.workspace.workspaceFolders;
+    if (!folders || folders.length === 0) {
+      return false;
+    }
+    const resolvedTarget = path.resolve(targetPath);
+    return folders.some((folder) => {
+      const resolvedRoot = path.resolve(folder.uri.fsPath);
+      const rel = path.relative(resolvedRoot, resolvedTarget);
+      return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+    });
+  }
+
   private async navigateToCode(filePath: string, lineNumber: number): Promise<void> {
+    if (!this.isPathInsideWorkspace(filePath)) {
+      void vscode.window.showWarningMessage(
+        'Live Arch Lens: Acceso denegado a ruta fuera del workspace actual.'
+      );
+      return;
+    }
+
     try {
-      const fileUri = vscode.Uri.file(filePath);
+      const fileUri = vscode.Uri.file(path.resolve(filePath));
       const doc = await vscode.workspace.openTextDocument(fileUri);
       const safeLine = Math.max(0, Math.min(doc.lineCount - 1, (lineNumber || 1) - 1));
       const lineText = doc.lineAt(safeLine);
