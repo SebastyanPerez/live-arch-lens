@@ -55,6 +55,7 @@ export interface ArchEdgeData {
 }
 
 export interface ArchGraphPayload {
+  hasWorkspace: boolean;
   workspaceName: string;
   scannedAt: number;
   scanDurationMs: number;

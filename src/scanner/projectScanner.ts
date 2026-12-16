@@ -75,8 +75,13 @@ const IGNORED_FILE_SUFFIXES = [
   'tests.java',
 ];
 
+const MAX_FILES = 5000;
+const MAX_FILE_SIZE_BYTES = 512 * 1024;
+const SCAN_CONCURRENCY = 24;
+
 interface ParsedFileRecord {
   node: ArchNodeData;
+  workspaceRoot: string;
   content: string;
   ext: string;
   baseNameNoExt: string;
@@ -428,49 +433,84 @@ export class ProjectScanner {
   constructor(private readonly activityTracker: ActivityTracker) {}
 
   public async scanWorkspace(rawWorkspaceRoot: string): Promise<ArchGraphPayload> {
-    const workspaceRoot = path.resolve(rawWorkspaceRoot);
-    const startedAt = Date.now();
-    const candidateFiles: string[] = [];
+    return this.scanWorkspaces([rawWorkspaceRoot]);
+  }
 
-    await this.collectFiles(workspaceRoot, candidateFiles);
+  public async scanWorkspaces(rawWorkspaceRoots: string[]): Promise<ArchGraphPayload> {
+    const roots = rawWorkspaceRoots.map((r) => path.resolve(r));
+    if (roots.length === 0) {
+      return {
+        hasWorkspace: false,
+        workspaceName: 'Sin Workspace Abierto',
+        scannedAt: Date.now(),
+        scanDurationMs: 0,
+        totalFilesScanned: 0,
+        nodes: [],
+        edges: [],
+      };
+    }
+
+    const startedAt = Date.now();
+    const isMultiRoot = roots.length > 1;
+    const candidateFiles: { absPath: string; workspaceRoot: string; rootPrefix?: string }[] = [];
+
+    for (const root of roots) {
+      if (candidateFiles.length >= MAX_FILES) {
+        break;
+      }
+      const rootFiles: string[] = [];
+      await this.collectFiles(root, rootFiles, MAX_FILES - candidateFiles.length);
+      const rootPrefix = isMultiRoot ? path.basename(root) : undefined;
+      for (const absPath of rootFiles) {
+        candidateFiles.push({ absPath, workspaceRoot: root, rootPrefix });
+      }
+    }
 
     const parsedRecords: ParsedFileRecord[] = [];
     const now = Date.now();
 
-    await Promise.all(
-      candidateFiles.map(async (absPath) => {
-        try {
-          const [stat, content] = await Promise.all([
-            fs.stat(absPath),
-            fs.readFile(absPath, 'utf8'),
-          ]);
-          // Ignorar archivos excesivamente grandes (> 512 KB) para mantener latencia sub-50ms
-          if (stat.size > 512 * 1024) {
-            return;
-          }
-
-          const record = this.analyzeFile(workspaceRoot, absPath, content, stat.mtimeMs, now);
-          if (record) {
-            parsedRecords.push(record);
-          }
-        } catch {
-          // Ignorar archivos bloqueados o borrados durante el escaneo concurrente
+    await this.runWithConcurrency(candidateFiles, SCAN_CONCURRENCY, async (entry) => {
+      try {
+        const stat = await fs.stat(entry.absPath);
+        // Comprobar tamaño ANTES de leer en memoria para evitar picos con archivos > 512 KB
+        if (!stat.isFile() || stat.size > MAX_FILE_SIZE_BYTES) {
+          return;
         }
-      })
-    );
+
+        const content = await fs.readFile(entry.absPath, 'utf8');
+        const record = this.analyzeFile(
+          entry.workspaceRoot,
+          entry.absPath,
+          content,
+          stat.mtimeMs,
+          now,
+          entry.rootPrefix
+        );
+        if (record) {
+          parsedRecords.push(record);
+        }
+      } catch {
+        // Ignorar archivos bloqueados o borrados durante el escaneo concurrente
+      }
+    });
 
     // Orden determinista por capa y ruta relativa
     parsedRecords.sort((a, b) => a.node.relativePath.localeCompare(b.node.relativePath));
 
-    // Reclasificación contextual: si un archivo neutro/utilitario es importado directamente por un ENDPOINT
-    // y no fue clasificado previamente, ya se habrá filtrado; si un módulo está conectado, resolvemos las aristas.
-    const edges = this.extractEdges(workspaceRoot, parsedRecords);
-
+    const edges = this.extractEdges(parsedRecords);
     const nodes = parsedRecords.map((r) => r.node);
     const scanDurationMs = Date.now() - startedAt;
 
+    const workspaceName = isMultiRoot
+      ? `${roots.length} carpetas (${roots
+          .map((r) => path.basename(r))
+          .slice(0, 2)
+          .join(', ')}${roots.length > 2 ? '…' : ''})`
+      : path.basename(roots[0]);
+
     return {
-      workspaceName: path.basename(workspaceRoot),
+      hasWorkspace: true,
+      workspaceName,
       scannedAt: Date.now(),
       scanDurationMs,
       totalFilesScanned: candidateFiles.length,
@@ -479,7 +519,27 @@ export class ProjectScanner {
     };
   }
 
-  private async collectFiles(dirPath: string, results: string[]): Promise<void> {
+  private async runWithConcurrency<T>(
+    items: T[],
+    limit: number,
+    worker: (item: T) => Promise<void>
+  ): Promise<void> {
+    let index = 0;
+    const workerCount = Math.min(limit, items.length);
+    const runners = Array.from({ length: workerCount }, async () => {
+      while (index < items.length) {
+        const current = items[index++];
+        await worker(current);
+      }
+    });
+    await Promise.all(runners);
+  }
+
+  private async collectFiles(dirPath: string, results: string[], maxFiles: number): Promise<void> {
+    if (results.length >= maxFiles) {
+      return;
+    }
+
     let entries;
     try {
       entries = await fs.readdir(dirPath, { withFileTypes: true });
@@ -488,6 +548,9 @@ export class ProjectScanner {
     }
 
     for (const entry of entries) {
+      if (results.length >= maxFiles) {
+        break;
+      }
       if (entry.name.startsWith('.') && entry.name !== '.env') {
         if (IGNORED_DIRS.has(entry.name) || entry.isDirectory()) {
           continue;
@@ -500,7 +563,7 @@ export class ProjectScanner {
       const fullPath = path.join(dirPath, entry.name);
 
       if (entry.isDirectory()) {
-        await this.collectFiles(fullPath, results);
+        await this.collectFiles(fullPath, results, maxFiles);
       } else if (entry.isFile()) {
         const lowerName = entry.name.toLowerCase();
         if (IGNORED_FILE_SUFFIXES.some((s) => lowerName.endsWith(s))) {
@@ -519,10 +582,12 @@ export class ProjectScanner {
     absPath: string,
     content: string,
     mtimeMs: number,
-    now: number
+    now: number,
+    rootPrefix?: string
   ): ParsedFileRecord | null {
     const ext = path.extname(absPath).toLowerCase();
-    const relativePath = path.relative(workspaceRoot, absPath).split(path.sep).join('/');
+    const rawRel = path.relative(workspaceRoot, absPath).split(path.sep).join('/');
+    const relativePath = rootPrefix ? `${rootPrefix}/${rawRel}` : rawRel;
     const lowerRel = relativePath.toLowerCase();
     const baseName = path.basename(absPath);
     const baseNameNoExt = path.basename(absPath, ext);
@@ -597,6 +662,7 @@ export class ProjectScanner {
 
     return {
       node,
+      workspaceRoot,
       content,
       ext,
       baseNameNoExt,
@@ -1040,7 +1106,7 @@ export class ProjectScanner {
     return tokens;
   }
 
-  private extractEdges(workspaceRoot: string, records: ParsedFileRecord[]): ArchEdgeData[] {
+  private extractEdges(records: ParsedFileRecord[]): ArchEdgeData[] {
     const edges: ArchEdgeData[] = [];
     const seenEdges = new Set<string>();
 
@@ -1147,7 +1213,7 @@ export class ProjectScanner {
 
       for (const spec of sourceRec.importSpecifiers) {
         const resolvedTarget = this.resolveImportTarget(
-          workspaceRoot,
+          sourceRec.workspaceRoot,
           sourceDir,
           spec,
           sourceRec.ext,
