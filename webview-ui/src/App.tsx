@@ -11,6 +11,7 @@ import {
   ReactFlowProvider,
   useEdgesState,
   useNodesState,
+  useOnViewportChange,
   useReactFlow,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -48,6 +49,9 @@ function ArchFlowCanvas() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [viewMode, setViewMode] = useState<ViewMode>('FILES');
   const [selectedModule, setSelectedModule] = useState<string | null>(null);
+  const [hideIsolated, setHideIsolated] = useState<boolean>(false);
+  const [hideHubEdges, setHideHubEdges] = useState<boolean>(true);
+  const [isCompactZoom, setIsCompactZoom] = useState<boolean>(false);
   const [lockedFocusId, setLockedFocusId] = useState<string | null>(null);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const hasAutoPickedMode = useRef<boolean>(false);
@@ -55,6 +59,14 @@ function ArchFlowCanvas() {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<AnyCanvasNodeData>>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const { fitView } = useReactFlow();
+
+  // Zoom Semántico (LOD): cambiar a tarjetas compactas solo al cruzar el umbral 0.52
+  useOnViewportChange({
+    onChange: ({ zoom }) => {
+      const compact = zoom < 0.52;
+      setIsCompactZoom((prev) => (prev === compact ? prev : compact));
+    },
+  });
 
   // Escuchar mensajes entrantes desde el Extension Host
   useEffect(() => {
@@ -135,7 +147,7 @@ function ArchFlowCanvas() {
   // Filtrar nodos por capa + buscador semántico
   const filteredGraph = useMemo(() => {
     if (!graph) {
-      return { nodes: [], edges: [] };
+      return { nodes: [], edges: [], isolatedCount: 0 };
     }
     const q = searchQuery.trim().toLowerCase();
 
@@ -164,13 +176,33 @@ function ArchFlowCanvas() {
         ? visibleNodes.filter((n) => n.moduleName === selectedModule)
         : visibleNodes;
 
-    const visibleIds = new Set(scopedNodes.map((n) => n.id));
-    const visibleEdges = graph.edges.filter(
-      (e) => visibleIds.has(e.source) && visibleIds.has(e.target)
+    const scopedIds = new Set(scopedNodes.map((n) => n.id));
+    const scopedEdges = graph.edges.filter(
+      (e) => scopedIds.has(e.source) && scopedIds.has(e.target)
     );
 
-    return { nodes: scopedNodes, edges: visibleEdges };
-  }, [graph, enabledLayers, searchQuery, preset, viewMode, selectedModule]);
+    const connectedIds = new Set<string>();
+    for (const e of scopedEdges) {
+      connectedIds.add(e.source);
+      connectedIds.add(e.target);
+    }
+
+    const isolatedCount = scopedNodes.filter(
+      (n) => !connectedIds.has(n.id) && !n.recentlyModified
+    ).length;
+
+    const finalNodes =
+      hideIsolated && !(viewMode === 'MODULES' && selectedModule === null)
+        ? scopedNodes.filter((n) => connectedIds.has(n.id) || n.recentlyModified)
+        : scopedNodes;
+
+    const finalIds = new Set(finalNodes.map((n) => n.id));
+    const finalEdges = scopedEdges.filter(
+      (e) => finalIds.has(e.source) && finalIds.has(e.target)
+    );
+
+    return { nodes: finalNodes, edges: finalEdges, isolatedCount };
+  }, [graph, enabledLayers, searchQuery, preset, viewMode, selectedModule, hideIsolated]);
 
   const isMacroModuleView = viewMode === 'MODULES' && selectedModule === null;
 
@@ -231,15 +263,35 @@ function ArchFlowCanvas() {
     });
   }, [nodes, focusedChain, activeFocusId]);
 
+  const hubCount = useMemo(
+    () =>
+      nodes.filter((n) => Boolean((n.data as { isHub?: boolean } | undefined)?.isHub)).length,
+    [nodes]
+  );
+
   const displayEdges = useMemo(() => {
     if (!focusedChain) {
-      return edges;
+      if (!hideHubEdges || isMacroModuleView) {
+        return edges;
+      }
+      // En reposo, ocultar aristas hacia nodos Hub (ej. modelos compartidos por 8+ servicios)
+      return edges.map((edge) => {
+        const meta = edge.data as { isHubEdge?: boolean; isHot?: boolean } | undefined;
+        if (meta?.isHubEdge && !meta.isHot) {
+          return {
+            ...edge,
+            hidden: true,
+          };
+        }
+        return edge;
+      });
     }
     return edges.map((edge) => {
       const inChain = focusedChain.edgeIds.has(edge.id);
       const edgeMeta = edge.data as { rawLabel?: string } | undefined;
       return {
         ...edge,
+        hidden: false,
         animated: inChain,
         label: inChain ? edgeMeta?.rawLabel : undefined,
         style: {
@@ -250,7 +302,7 @@ function ArchFlowCanvas() {
         zIndex: inChain ? 20 : 0,
       };
     });
-  }, [edges, focusedChain]);
+  }, [edges, focusedChain, hideHubEdges, isMacroModuleView]);
 
   const lockedFocusNode = useMemo(
     () => (lockedFocusId ? filteredGraph.nodes.find((n) => n.id === lockedFocusId) ?? null : null),
@@ -331,7 +383,7 @@ function ArchFlowCanvas() {
   );
 
   return (
-    <div className="arch-shell">
+    <div className={`arch-shell ${isCompactZoom ? 'is-compact-zoom' : ''}`}>
       <header className="arch-toolbar">
         <div className="toolbar-top">
           <div className="brand-group">
@@ -422,6 +474,24 @@ function ArchFlowCanvas() {
             <button
               type="button"
               className="action-btn icon-only"
+              onClick={() => void fitView({ padding: 0.18, duration: 240, maxZoom: 1.15 })}
+              title="Centrar y ajustar diagrama a la pantalla"
+              aria-label="Centrar diagrama"
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path
+                  d="M2.5 5.5V2.5H5.5M10.5 2.5H13.5V5.5M13.5 10.5V13.5H10.5M5.5 13.5H2.5V10.5"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              className="action-btn icon-only"
               onClick={handleOpenInPanel}
               title="Abrir diagrama en pestaña del editor"
               aria-label="Abrir diagrama en pestaña del editor"
@@ -506,6 +576,29 @@ function ArchFlowCanvas() {
               Solo Backend
             </button>
           </div>
+
+          {!isMacroModuleView && (
+            <div className="preset-group" role="group" aria-label="Limpieza visual del grafo">
+              <button
+                type="button"
+                className={`filter-chip ${hideIsolated ? 'is-active' : ''}`}
+                onClick={() => setHideIsolated((v) => !v)}
+                title="Ocultar archivos sin conexiones en el diagrama"
+              >
+                Solo conectados{filteredGraph.isolatedCount > 0 ? ` (-${filteredGraph.isolatedCount})` : ''}
+              </button>
+              {hubCount > 0 && (
+                <button
+                  type="button"
+                  className={`filter-chip ${hideHubEdges ? 'is-active' : ''}`}
+                  onClick={() => setHideHubEdges((v) => !v)}
+                  title="Ocultar cables hacia modelos/servicios muy compartidos (se muestran al hacer Focus)"
+                >
+                  Ocultar Hubs ({hubCount})
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="layer-toggles" role="group" aria-label="Capas arquitectónicas">
             {ALL_LAYERS.map((layer) => {

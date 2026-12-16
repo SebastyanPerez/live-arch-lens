@@ -825,6 +825,40 @@ body,
   background: rgba(56, 189, 248, 0.38);
 }
 
+.hub-pill {
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  color: #6ee7b7;
+}
+
+/* Zoom Semántico (LOD cuando zoom < 0.52) */
+.arch-shell.is-compact-zoom .arch-node-path,
+.arch-shell.is-compact-zoom .arch-node-summary,
+.arch-shell.is-compact-zoom .module-node-footer,
+.arch-shell.is-compact-zoom .line-pill {
+  display: none;
+}
+
+.arch-shell.is-compact-zoom .arch-node {
+  justify-content: center;
+  gap: 8px;
+}
+
+.arch-shell.is-compact-zoom .arch-node-title,
+.arch-shell.is-compact-zoom .module-node-title {
+  font-size: 16.5px;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
 /* Empty State */
 .empty-state {
   display: flex;

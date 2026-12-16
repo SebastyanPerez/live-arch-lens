@@ -7,6 +7,12 @@ export const NODE_WIDTH = 264;
 export const NODE_HEIGHT = 108;
 export const MODULE_NODE_WIDTH = 256;
 export const MODULE_NODE_HEIGHT = 122;
+export const HUB_INDEGREE_THRESHOLD = 8;
+
+export interface FlowArchNodeData extends ArchNodeData {
+  inboundCount?: number;
+  isHub?: boolean;
+}
 
 const LAYER_ORDER: Record<ArchLayer, number> = {
   FRONTEND: 0,
@@ -80,63 +86,150 @@ export function computeConnectedChain(
 }
 
 /**
- * Construye nodos y aristas de React Flow aplicando auto-layout jerárquico Dagre (LR).
+ * Construye nodos y aristas de React Flow aplicando:
+ * - Dagre LR clásico en grafos pequeños/medianos (<= 20 nodos y <= 8 por capa)
+ * - Sub-grilla multi-columna por capa en grafos grandes para evitar torres verticales
  */
 export function buildLayoutedElements(
   rawNodes: ArchNodeData[],
   rawEdges: ArchEdgeData[]
 ): {
-  nodes: Node<ArchNodeData>[];
+  nodes: Node<FlowArchNodeData>[];
   edges: Edge[];
 } {
-  const dagreGraph = new dagre.graphlib.Graph();
-  dagreGraph.setDefaultEdgeLabel(() => ({}));
-  dagreGraph.setGraph({
-    rankdir: 'LR',
-    align: 'UL',
-    nodesep: 34,
-    ranksep: 96,
-    marginx: 32,
-    marginy: 32,
-  });
-
-  // Ordenar por capa arquitectónica para una disposición determinista y limpia
+  // Ordenar por capa arquitectónica y módulo para disposición determinista
   const sortedNodes = [...rawNodes].sort((a, b) => {
     const rankDiff = LAYER_ORDER[a.layer] - LAYER_ORDER[b.layer];
     if (rankDiff !== 0) {
       return rankDiff;
     }
+    const modDiff = a.moduleName.localeCompare(b.moduleName);
+    if (modDiff !== 0) {
+      return modDiff;
+    }
     return a.relativePath.localeCompare(b.relativePath);
   });
 
   const visibleIds = new Set(sortedNodes.map((n) => n.id));
-
-  for (const node of sortedNodes) {
-    dagreGraph.setNode(node.id, { width: NODE_WIDTH, height: NODE_HEIGHT });
-  }
-
   const validEdges = rawEdges.filter(
     (edge) => visibleIds.has(edge.source) && visibleIds.has(edge.target)
   );
 
+  const inboundCounts = new Map<string, number>();
+  const totalDegree = new Map<string, number>();
   for (const edge of validEdges) {
-    dagreGraph.setEdge(edge.source, edge.target);
+    inboundCounts.set(edge.target, (inboundCounts.get(edge.target) ?? 0) + 1);
+    totalDegree.set(edge.source, (totalDegree.get(edge.source) ?? 0) + 1);
+    totalDegree.set(edge.target, (totalDegree.get(edge.target) ?? 0) + 1);
   }
 
-  dagre.layout(dagreGraph);
+  const byLayer: Record<ArchLayer, ArchNodeData[]> = {
+    FRONTEND: [],
+    ENDPOINT: [],
+    SERVICE: [],
+    MODEL: [],
+  };
+  for (const node of sortedNodes) {
+    byLayer[node.layer].push(node);
+  }
 
-  const flowNodes: Node<ArchNodeData>[] = sortedNodes.map((nodeData) => {
-    const pos = dagreGraph.node(nodeData.id);
+  const maxPerLayer = Math.max(
+    byLayer.FRONTEND.length,
+    byLayer.ENDPOINT.length,
+    byLayer.SERVICE.length,
+    byLayer.MODEL.length
+  );
+  const useMultiColGrid = sortedNodes.length > 20 || maxPerLayer > 8;
+
+  const positions = new Map<string, { x: number; y: number }>();
+
+  if (useMultiColGrid) {
+    const ORDERED_LAYERS: ArchLayer[] = ['FRONTEND', 'ENDPOINT', 'SERVICE', 'MODEL'];
+    const COL_GAP = 32;
+    const ROW_GAP = 24;
+    const LAYER_GAP = 112;
+
+    const layerConfigs = ORDERED_LAYERS.map((layer) => {
+      const items = [...byLayer[layer]].sort((a, b) => {
+        // Nodos recientes primero, luego más conectados, luego por módulo
+        if (a.recentlyModified !== b.recentlyModified) {
+          return a.recentlyModified ? -1 : 1;
+        }
+        const degDiff = (totalDegree.get(b.id) ?? 0) - (totalDegree.get(a.id) ?? 0);
+        if (degDiff !== 0) {
+          return degDiff;
+        }
+        return a.moduleName.localeCompare(b.moduleName) || a.relativePath.localeCompare(b.relativePath);
+      });
+
+      const cols = items.length <= 8 ? 1 : items.length <= 24 ? 2 : 3;
+      const rows = Math.ceil(items.length / cols);
+      return { layer, items, cols, rows };
+    }).filter((cfg) => cfg.items.length > 0);
+
+    const maxRows = Math.max(...layerConfigs.map((c) => c.rows), 1);
+    const maxHeight = maxRows * (NODE_HEIGHT + ROW_GAP);
+
+    let cursorX = 36;
+    for (const cfg of layerConfigs) {
+      const layerHeight = cfg.rows * (NODE_HEIGHT + ROW_GAP);
+      const offsetY = Math.max(36, (maxHeight - layerHeight) / 2 + 36);
+
+      cfg.items.forEach((item, idx) => {
+        const col = idx % cfg.cols;
+        const row = Math.floor(idx / cfg.cols);
+        positions.set(item.id, {
+          x: cursorX + col * (NODE_WIDTH + COL_GAP),
+          y: offsetY + row * (NODE_HEIGHT + ROW_GAP),
+        });
+      });
+
+      cursorX += cfg.cols * NODE_WIDTH + (cfg.cols - 1) * COL_GAP + LAYER_GAP;
+    }
+  } else {
+    const dagreGraph = new dagre.graphlib.Graph();
+    dagreGraph.setDefaultEdgeLabel(() => ({}));
+    dagreGraph.setGraph({
+      rankdir: 'LR',
+      align: 'UL',
+      nodesep: 34,
+      ranksep: 96,
+      marginx: 32,
+      marginy: 32,
+    });
+
+    for (const node of sortedNodes) {
+      dagreGraph.setNode(node.id, { width: NODE_WIDTH, height: NODE_HEIGHT });
+    }
+    for (const edge of validEdges) {
+      dagreGraph.setEdge(edge.source, edge.target);
+    }
+
+    dagre.layout(dagreGraph);
+
+    for (const node of sortedNodes) {
+      const pos = dagreGraph.node(node.id);
+      positions.set(node.id, {
+        x: (pos?.x ?? 0) - NODE_WIDTH / 2,
+        y: (pos?.y ?? 0) - NODE_HEIGHT / 2,
+      });
+    }
+  }
+
+  const flowNodes: Node<FlowArchNodeData>[] = sortedNodes.map((nodeData) => {
+    const pos = positions.get(nodeData.id) ?? { x: 0, y: 0 };
+    const inboundCount = inboundCounts.get(nodeData.id) ?? 0;
     return {
       id: nodeData.id,
       type: 'archNode',
       targetPosition: Position.Left,
       sourcePosition: Position.Right,
-      position: {
-        x: (pos?.x ?? 0) - NODE_WIDTH / 2,
-        y: (pos?.y ?? 0) - NODE_HEIGHT / 2,
+      position: pos,
+      data: {
+        ...nodeData,
+        inboundCount,
+        isHub: inboundCount >= HUB_INDEGREE_THRESHOLD,
       },
-      data: nodeData,
     };
   });
 
@@ -147,6 +240,7 @@ export function buildLayoutedElements(
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
     const isHot = Boolean(sourceNode?.recentlyModified || targetNode?.recentlyModified);
+    const isHubEdge = (inboundCounts.get(edge.target) ?? 0) >= HUB_INDEGREE_THRESHOLD;
     const strokeColor = isHot ? '#FBBF24' : EDGE_COLORS[edge.kind];
 
     return {
@@ -160,6 +254,7 @@ export function buildLayoutedElements(
         kind: edge.kind,
         rawLabel: edge.label,
         isHot,
+        isHubEdge,
         baseAnimated: Boolean(edge.animated || isHot),
       },
       style: {

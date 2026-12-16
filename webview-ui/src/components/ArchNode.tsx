@@ -1,6 +1,7 @@
 import React, { memo } from 'react';
 import { Handle, Node, NodeProps, Position } from '@xyflow/react';
-import { ArchLayer, ArchNodeData } from '../../../src/shared/types';
+import { ArchLayer } from '../../../src/shared/types';
+import { FlowArchNodeData } from '../layout/dagreLayout';
 
 export const LAYER_META: Record<
   ArchLayer,
@@ -65,13 +66,13 @@ function LayerIcon({ layer }: { layer: ArchLayer }) {
   }
 }
 
-export const ArchNode = memo(function ArchNode({ data }: NodeProps<Node<ArchNodeData>>) {
+export const ArchNode = memo(function ArchNode({ data }: NodeProps<Node<FlowArchNodeData>>) {
   const meta = LAYER_META[data.layer];
   const pulseLabel = data.changeKind === 'created' ? 'Nuevo' : 'Editado';
 
   return (
     <div
-      className={`arch-node ${meta.className} ${data.recentlyModified ? 'is-recent' : ''}`}
+      className={`arch-node ${meta.className} ${data.recentlyModified ? 'is-recent' : ''} ${data.isHub ? 'is-hub' : ''}`}
       title={`Abrir ${data.relativePath}:${data.lineNumber}`}
     >
       <Handle type="target" position={Position.Left} className="arch-handle" />
@@ -83,6 +84,11 @@ export const ArchNode = memo(function ArchNode({ data }: NodeProps<Node<ArchNode
         </span>
 
         <div className="arch-node-meta">
+          {data.isHub && (
+            <span className="hub-pill" title={`Modelo/servicio compartido por ${data.inboundCount} módulos`}>
+              ← {data.inboundCount} refs
+            </span>
+          )}
           {data.recentlyModified && (
             <span
               className={`pulse-badge ${data.changeKind === 'created' ? 'is-created' : 'is-modified'}`}
