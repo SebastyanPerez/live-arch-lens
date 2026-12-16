@@ -8,6 +8,7 @@ import {
   ChangeKind,
   EndpointRouteRef,
   HttpCallRef,
+  ModelFieldRef,
 } from '../shared/types';
 
 /** Ventana de tiempo (30s) para el "Agent Activity Pulse" */
@@ -555,6 +556,20 @@ export class ProjectScanner {
     const activity = this.activityTracker.resolveState(absPath, mtimeMs, now);
     const label = this.buildNodeLabel(baseName, baseNameNoExt, ext, symbols, layer);
     const moduleName = inferModuleName(relativePath);
+    const docstring = this.extractLeadingDocstring(content, ext);
+    const methods = layer === 'MODEL' ? [] : this.extractPublicMethods(content, ext);
+    const fields = layer === 'MODEL' ? this.extractModelFields(content, ext) : [];
+    const description =
+      docstring ??
+      this.buildInferredDescription({
+        layer,
+        label,
+        moduleName,
+        routes,
+        httpCalls,
+        methods,
+        fields,
+      });
 
     const importSpecifiers = this.extractImports(content, ext);
     const referencedTokens = this.extractIdentifierTokens(content);
@@ -571,6 +586,10 @@ export class ProjectScanner {
       recentlyModified: activity.recentlyModified,
       changeKind: activity.changeKind,
       summary,
+      description,
+      descriptionSource: docstring ? 'docstring' : 'inferred',
+      methods: methods.length > 0 ? methods : undefined,
+      fields: fields.length > 0 ? fields : undefined,
       routes: routes.length > 0 ? routes : undefined,
       httpCalls: httpCalls.length > 0 ? httpCalls : undefined,
       symbols: symbols.length > 0 ? symbols.slice(0, 6) : undefined,
@@ -1308,6 +1327,236 @@ export class ProjectScanner {
       }
     }
     return Array.from(names);
+  }
+
+  private extractLeadingDocstring(content: string, ext: string): string | undefined {
+    const cleanText = (raw: string) =>
+      raw
+        .replace(/^\s*\*+\s?/gm, '')
+        .replace(/^\s*\/\/\/\s?/gm, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    if (ext === '.py') {
+      const pyDoc = /"""([\s\S]{8,240}?)"""|'''([\s\S]{8,240}?)'''/.exec(content);
+      const raw = pyDoc?.[1] ?? pyDoc?.[2];
+      if (raw) {
+        const cleaned = cleanText(raw);
+        if (cleaned.length >= 8) {
+          return cleaned.slice(0, 180);
+        }
+      }
+      return undefined;
+    }
+
+    if (ext === '.dart') {
+      const dartDoc = /(?:^\s*\/\/\/[^\n]+\n){1,4}/m.exec(content);
+      if (dartDoc) {
+        const cleaned = cleanText(dartDoc[0]);
+        if (cleaned.length >= 8) {
+          return cleaned.slice(0, 180);
+        }
+      }
+    }
+
+    const jsDoc = /\/\*\*([\s\S]{8,260}?)\*\//.exec(content);
+    if (jsDoc) {
+      const cleaned = cleanText(jsDoc[1].replace(/@\w+[^\n]*/g, ''));
+      if (cleaned.length >= 8) {
+        return cleaned.slice(0, 180);
+      }
+    }
+
+    return undefined;
+  }
+
+  private extractPublicMethods(content: string, ext: string): string[] {
+    const methods: string[] = [];
+    const ignored = new Set([
+      'constructor',
+      'build',
+      'toJson',
+      'fromJson',
+      'toString',
+      'equals',
+      'hashCode',
+      'main',
+      'initState',
+      'dispose',
+      'if',
+      'for',
+      'while',
+      'switch',
+      'catch',
+      'return',
+    ]);
+
+    const pushMethod = (name: string | undefined) => {
+      if (!name || ignored.has(name) || name.startsWith('_') || methods.includes(name)) {
+        return;
+      }
+      if (methods.length < 6) {
+        methods.push(name);
+      }
+    };
+
+    let match: RegExpExecArray | null;
+    if (ext === '.py') {
+      const re = /^\s*(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/gm;
+      while ((match = re.exec(content)) !== null) {
+        pushMethod(match[1]);
+      }
+    } else if (ext === '.java') {
+      const re =
+        /^\s*(?:public|protected)\s+(?:static\s+)?(?:synchronized\s+)?[A-Za-z0-9_<>\[\],\s]+\s+([a-z][A-Za-z0-9_]*)\s*\(/gm;
+      while ((match = re.exec(content)) !== null) {
+        pushMethod(match[1]);
+      }
+    } else if (ext === '.dart') {
+      const re =
+        /^\s*(?:Future<[^>]+>|Stream<[^>]+>|void|bool|int|double|String|Map<[^>]+>|List<[^>]+>|[A-Z][A-Za-z0-9_?<>]*)\s+([a-z][A-Za-z0-9_]*)\s*\(/gm;
+      while ((match = re.exec(content)) !== null) {
+        pushMethod(match[1]);
+      }
+    } else {
+      const re =
+        /(?:^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(|^\s*(?:public\s+|export\s+)?(?:async\s+)?([a-z][A-Za-z0-9_]*)\s*\([^)]*\)\s*(?::\s*[^{]+)?\{)/gm;
+      while ((match = re.exec(content)) !== null) {
+        pushMethod(match[1] || match[2]);
+      }
+    }
+
+    return methods;
+  }
+
+  private extractModelFields(content: string, ext: string): ModelFieldRef[] {
+    const fields: ModelFieldRef[] = [];
+    const seen = new Set<string>();
+
+    const pushField = (name: string, type?: string, relation?: 'PK' | 'FK') => {
+      if (!name || seen.has(name) || fields.length >= 10) {
+        return;
+      }
+      seen.add(name);
+      fields.push({ name, type: type?.trim(), relation });
+    };
+
+    if (ext === '.java' || ext === '.ts' || ext === '.dart') {
+      const lines = content.split(/\r?\n/);
+      let pendingRelation: 'PK' | 'FK' | undefined;
+
+      for (const line of lines) {
+        if (/@(?:Id|PrimaryGeneratedColumn|PrimaryColumn)\b/.test(line)) {
+          pendingRelation = 'PK';
+          continue;
+        }
+        if (/@(?:ManyToOne|OneToOne|JoinColumn)\b/.test(line)) {
+          pendingRelation = 'FK';
+          continue;
+        }
+
+        // Java / TS property: private String orderId; / public id!: string;
+        const javaOrTsProp =
+          /^\s*(?:private|public|protected|readonly|final)\s+(?:final\s+)?([A-Za-z0-9_<>\[\]?]+)\s+([a-z][A-Za-z0-9_]*)\s*(?:=|;)/.exec(
+            line
+          );
+        if (javaOrTsProp && ext !== '.ts') {
+          pushField(javaOrTsProp[2], javaOrTsProp[1], pendingRelation);
+          pendingRelation = undefined;
+          continue;
+        }
+
+        // TS property: public totalUsd: number;
+        const tsTypedProp =
+          /^\s*(?:public|private|protected|readonly)?\s*([a-z][A-Za-z0-9_]*)[!?]?\s*:\s*([A-Za-z0-9_<>\[\]| ]+)\s*(?:=|;)/.exec(
+            line
+          );
+        if (tsTypedProp && ext === '.ts') {
+          pushField(tsTypedProp[1], tsTypedProp[2], pendingRelation);
+          pendingRelation = undefined;
+          continue;
+        }
+
+        if (line.trim() && !line.trim().startsWith('@')) {
+          pendingRelation = undefined;
+        }
+      }
+    } else if (ext === '.py') {
+      const pyFieldRe = /^\s{4}([a-z][A-Za-z0-9_]*)\s*:\s*([A-Za-z0-9_\[\], |]+)/gm;
+      let match: RegExpExecArray | null;
+      while ((match = pyFieldRe.exec(content)) !== null) {
+        const name = match[1];
+        const rel = name === 'id' ? 'PK' : name.endsWith('_id') ? 'FK' : undefined;
+        pushField(name, match[2], rel);
+      }
+    } else if (ext === '.prisma') {
+      const prismaFieldRe = /^\s+([a-z][A-Za-z0-9_]*)\s+([A-Za-z0-9_\[\]?]+)(.*)$/gm;
+      let match: RegExpExecArray | null;
+      while ((match = prismaFieldRe.exec(content)) !== null) {
+        const attrs = match[3] || '';
+        const rel = attrs.includes('@id') ? 'PK' : attrs.includes('@relation') ? 'FK' : undefined;
+        pushField(match[1], match[2], rel);
+      }
+    }
+
+    return fields;
+  }
+
+  private buildInferredDescription(params: {
+    layer: ArchLayer;
+    label: string;
+    moduleName: string;
+    routes: EndpointRouteRef[];
+    httpCalls: HttpCallRef[];
+    methods: string[];
+    fields: ModelFieldRef[];
+  }): string {
+    const { layer, label, moduleName, routes, httpCalls, methods, fields } = params;
+
+    switch (layer) {
+      case 'FRONTEND': {
+        const calls =
+          httpCalls.length > 0
+            ? `Consume ${httpCalls
+                .slice(0, 2)
+                .map((c) => `${c.method} ${c.normalizedPath}`)
+                .join(', ')}.`
+            : 'Renderiza interfaz de usuario y gestiona eventos locales.';
+        const acts = methods.length > 0 ? ` Acciones: ${methods.slice(0, 3).join(', ')}.` : '';
+        return `Vista/Componente del módulo "${moduleName}". ${calls}${acts}`;
+      }
+      case 'ENDPOINT': {
+        const routeList =
+          routes.length > 0
+            ? routes
+                .slice(0, 3)
+                .map((r) => `${r.method} ${r.rawPath}`)
+                .join(', ')
+            : 'rutas HTTP del módulo';
+        return `Controlador API en "${moduleName}". Expone ${routeList}.`;
+      }
+      case 'SERVICE': {
+        const ops =
+          methods.length > 0
+            ? `Operaciones: ${methods.slice(0, 4).join(', ')}.`
+            : 'Orquesta reglas de negocio y acceso a datos.';
+        const http =
+          httpCalls.length > 0
+            ? ` Conecta con ${httpCalls[0].method} ${httpCalls[0].normalizedPath}.`
+            : '';
+        return `Servicio de lógica en "${moduleName}". ${ops}${http}`;
+      }
+      case 'MODEL': {
+        const fieldText =
+          fields.length > 0
+            ? `Campos: ${fields
+                .slice(0, 5)
+                .map((f) => (f.relation ? `${f.name} (${f.relation})` : f.name))
+                .join(', ')}.`
+            : 'Define la estructura de datos del dominio.';
+        return `Modelo/Entidad "${label}" en "${moduleName}". ${fieldText}`;
+      }
+    }
   }
 
   private isValidArchitecturalFlow(from: ArchLayer, to: ArchLayer): boolean {

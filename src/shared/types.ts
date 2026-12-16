@@ -18,6 +18,12 @@ export interface EndpointRouteRef {
   lineNumber: number;
 }
 
+export interface ModelFieldRef {
+  name: string;
+  type?: string;
+  relation?: 'PK' | 'FK';
+}
+
 export interface ArchNodeData extends Record<string, unknown> {
   id: string;
   label: string;
@@ -30,6 +36,10 @@ export interface ArchNodeData extends Record<string, unknown> {
   recentlyModified: boolean;
   changeKind: ChangeKind;
   summary?: string;
+  description?: string;
+  descriptionSource?: 'docstring' | 'inferred';
+  methods?: string[];
+  fields?: ModelFieldRef[];
   routes?: EndpointRouteRef[];
   httpCalls?: HttpCallRef[];
   symbols?: string[];
