@@ -789,9 +789,24 @@ body,
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
 }
 
+.react-flow__edges {
+  z-index: 1 !important;
+}
+
+.react-flow__nodes {
+  z-index: 2 !important;
+}
+
+.react-flow__edges,
 .react-flow__edge,
+.react-flow__edge path,
+.react-flow__edge-path,
+.react-flow__edge-interaction,
+.react-flow__edge-labels {
+  pointer-events: none !important;
+}
+
 .react-flow__edge-path {
-  pointer-events: none;
   transition: opacity 160ms ease, stroke-width 160ms ease;
 }
 

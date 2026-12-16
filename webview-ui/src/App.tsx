@@ -308,7 +308,7 @@ function ArchFlowCanvas() {
           strokeWidth: inChain ? 2.4 : 1.1,
           opacity: inChain ? 1 : 0.04,
         },
-        zIndex: inChain ? 20 : 0,
+        zIndex: 0,
       };
     });
   }, [edges, focusedChain, hideHubEdges, isMacroModuleView]);
@@ -732,6 +732,8 @@ function ArchFlowCanvas() {
             onNodeDragStop={handleInteractionEnd}
             onPaneClick={handlePaneClick}
             nodeTypes={nodeTypes}
+            elevateEdgesOnSelect={false}
+            edgesFocusable={false}
             fitView
             minZoom={0.15}
             maxZoom={1.75}

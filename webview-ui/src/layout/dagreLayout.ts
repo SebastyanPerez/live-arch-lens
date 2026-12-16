@@ -249,6 +249,8 @@ export function buildLayoutedElements(
       target: edge.target,
       type: 'default',
       interactionWidth: 0,
+      focusable: false,
+      selectable: false,
       animated: Boolean(edge.animated || isHot),
       label: isDenseGraph && !isHot ? undefined : edge.label,
       data: {
@@ -417,6 +419,8 @@ export function buildModuleClusterElements(
       target: targetId,
       type: 'default',
       interactionWidth: 0,
+      focusable: false,
+      selectable: false,
       animated: agg.hasHttp || isHot,
       label,
       data: {
