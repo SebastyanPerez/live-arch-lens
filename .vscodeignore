@@ -5,6 +5,7 @@ webview-ui/**
 demo-workspace/**
 node_modules/**
 README.md
+DESIGN.md
 docs/**
 media/readme-*.svg
 tsconfig.json
