@@ -309,6 +309,14 @@ function ArchFlowCanvas() {
     [lockedFocusId, filteredGraph.nodes]
   );
 
+  const hoveredArchNode = useMemo(
+    () =>
+      hoveredNodeId && hoveredNodeId !== lockedFocusId
+        ? filteredGraph.nodes.find((n) => n.id === hoveredNodeId) ?? null
+        : null,
+    [hoveredNodeId, lockedFocusId, filteredGraph.nodes]
+  );
+
   const handleNodeClick = useCallback((_event: React.MouseEvent, node: Node<AnyCanvasNodeData>) => {
     if (node.type === 'moduleNode') {
       const modData = node.data as ModuleNodeData;
@@ -722,6 +730,36 @@ function ArchFlowCanvas() {
             <div className="inspector-title">{lockedFocusNode.label}</div>
             <div className="inspector-path">{lockedFocusNode.relativePath}</div>
 
+            {lockedFocusNode.description && (
+              <p className="inspector-desc">{lockedFocusNode.description}</p>
+            )}
+
+            {lockedFocusNode.fields && lockedFocusNode.fields.length > 0 && (
+              <div className="schema-fields">
+                {lockedFocusNode.fields.slice(0, 6).map((f) => (
+                  <div key={f.name} className="schema-field-row">
+                    <span className="schema-field-name">{f.name}</span>
+                    {f.relation && (
+                      <span className={`schema-rel-badge is-${f.relation.toLowerCase()}`}>
+                        {f.relation}
+                      </span>
+                    )}
+                    {f.type && <span className="schema-field-type">{f.type}</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {lockedFocusNode.methods && lockedFocusNode.methods.length > 0 && (
+              <div className="inspector-symbols">
+                {lockedFocusNode.methods.slice(0, 5).map((m) => (
+                  <span key={m} className="inspector-symbol">
+                    {m}()
+                  </span>
+                ))}
+              </div>
+            )}
+
             {lockedFocusNode.routes && lockedFocusNode.routes.length > 0 && (
               <div className="inspector-list">
                 {lockedFocusNode.routes.slice(0, 4).map((r, i) => (
@@ -772,6 +810,55 @@ function ArchFlowCanvas() {
                 Ir a L{lockedFocusNode.lineNumber} →
               </button>
             </div>
+          </aside>
+        )}
+
+        {hoveredArchNode && (
+          <aside className="hover-tooltip" aria-live="polite">
+            <div className="hover-tooltip-header">
+              <span className={`layer-badge ${LAYER_META[hoveredArchNode.layer].className}`}>
+                {LAYER_META[hoveredArchNode.layer].title}
+              </span>
+              <span className="hover-source-badge">
+                {hoveredArchNode.descriptionSource === 'docstring' ? 'Docstring' : 'Inferido'}
+              </span>
+              <span className="line-pill">L{hoveredArchNode.lineNumber}</span>
+            </div>
+
+            <div className="hover-tooltip-title">{hoveredArchNode.label}</div>
+            <div className="hover-tooltip-path">{hoveredArchNode.relativePath}</div>
+
+            {hoveredArchNode.description && (
+              <p className="hover-tooltip-desc">{hoveredArchNode.description}</p>
+            )}
+
+            {hoveredArchNode.fields && hoveredArchNode.fields.length > 0 && (
+              <div className="schema-fields">
+                {hoveredArchNode.fields.slice(0, 5).map((f) => (
+                  <div key={f.name} className="schema-field-row">
+                    <span className="schema-field-name">{f.name}</span>
+                    {f.relation && (
+                      <span className={`schema-rel-badge is-${f.relation.toLowerCase()}`}>
+                        {f.relation}
+                      </span>
+                    )}
+                    {f.type && <span className="schema-field-type">{f.type}</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {hoveredArchNode.methods && hoveredArchNode.methods.length > 0 && (
+              <div className="inspector-symbols">
+                {hoveredArchNode.methods.slice(0, 4).map((m) => (
+                  <span key={m} className="inspector-symbol">
+                    {m}()
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="hover-tooltip-hint">Arrastra para mover · Clic para abrir código</div>
           </aside>
         )}
 
