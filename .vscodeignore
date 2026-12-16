@@ -4,6 +4,8 @@ src/**
 webview-ui/**
 demo-workspace/**
 node_modules/**
+README.md
+docs/**
 media/readme-*.svg
 tsconfig.json
 esbuild.js
