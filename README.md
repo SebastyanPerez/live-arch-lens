@@ -48,11 +48,11 @@ Cuando trabajas en proyectos medianos o grandes (o cuando un agente de IA genera
 
 Actualmente el escáner (`src/scanner/projectScanner.ts`) está adaptado para estos lenguajes y extensiones:
 
-- **TypeScript / JavaScript** (`.ts`, `.tsx`, `.js`, `.jsx`) — React, Next.js App Router, Express, NestJS, TypeORM, Drizzle, Mongoose, `fetch` y `axios`.
-- **Java** (`.java`) — Spring Boot (`@RestController`, `@Service`, `@Repository`, `JpaRepository`, `@Entity`) y Jakarta JAX-RS.
-- **Python** (`.py`) — FastAPI, Flask, Django / DRF, Pydantic, SQLAlchemy, SQLModel, `requests` y `httpx`.
-- **Flutter / Dart** (`.dart`) — Widgets (`Stateless`, `Stateful`, `ConsumerWidget`, `GetView`), `Bloc`, `Cubit`, `Provider`, `GetX`, modelos `fromJson`/`freezed`/`JsonSerializable`, `http` y `Dio`.
-- **Esquemas y BD** (`.prisma`, `.sql`) — Modelos Prisma (`model`) y tablas SQL (`CREATE TABLE`).
+- ![TypeScript](https://img.shields.io/badge/TypeScript%20%2F%20JS-3178C6?style=flat-square&logo=typescript&logoColor=white) ![React](https://img.shields.io/badge/React%20%2F%20Next.js-20232A?style=flat-square&logo=react&logoColor=61DAFB) — `.ts`, `.tsx`, `.js`, `.jsx` (React, Next.js App Router, Express, NestJS, TypeORM, Drizzle, Mongoose, `fetch`, `axios`).
+- ![Java](https://img.shields.io/badge/Java-ED8B00?style=flat-square&logo=openjdk&logoColor=white) ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-6DB33F?style=flat-square&logo=springboot&logoColor=white) — `.java` (`@RestController`, `@Service`, `@Repository`, `JpaRepository`, `@Entity`, Jakarta JAX-RS).
+- ![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI%20%2F%20Django-009688?style=flat-square&logo=fastapi&logoColor=white) — `.py` (FastAPI, Flask, Django / DRF, Pydantic, SQLAlchemy, SQLModel, `requests`, `httpx`).
+- ![Flutter](https://img.shields.io/badge/Flutter-02569B?style=flat-square&logo=flutter&logoColor=white) ![Dart](https://img.shields.io/badge/Dart-0175C2?style=flat-square&logo=dart&logoColor=white) — `.dart` (Widgets, `Bloc`, `Cubit`, `Provider`, `GetX`, modelos `fromJson`/`freezed`/`JsonSerializable`, `http`, `Dio`).
+- ![Prisma](https://img.shields.io/badge/Prisma-2D3748?style=flat-square&logo=prisma&logoColor=white) ![SQL](https://img.shields.io/badge/SQL-336791?style=flat-square&logo=postgresql&logoColor=white) — `.prisma`, `.sql` (modelos Prisma y tablas `CREATE TABLE`).
 
 > *Nota: otros lenguajes como C#, Go, PHP o Ruby aún no cuentan con parser dedicado en esta versión.*
 
