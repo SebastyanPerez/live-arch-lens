@@ -2,7 +2,7 @@
   "name": "live-arch-lens",
   "displayName": "Live Arch Lens",
   "description": "Real-time architectural layer and data-flow visualizer with AI agent activity pulse and bidirectional code navigation.",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "publisher": "live-arch-lens",
   "license": "MIT",
   "icon": "media/icon.png",
