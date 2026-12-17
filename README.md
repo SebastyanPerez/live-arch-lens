@@ -2,16 +2,16 @@
 
 ![Live Arch Lens Hero](media/readme-hero.svg)
 
-[![Version](https://img.shields.io/badge/version-0.3.0-38BDF8?style=flat-square&logo=visualstudiocode&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-0.6.1-38BDF8?style=flat-square&logo=visualstudiocode&logoColor=white)](package.json)
 [![VS Code](https://img.shields.io/badge/VS%20Code-%5E1.85.0-007ACC?style=flat-square&logo=visualstudiocode&logoColor=white)](package.json)
 [![Open VSX](https://img.shields.io/badge/Open%20VSX-Antigravity%20Ready-A78BFA?style=flat-square)](package.json)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?style=flat-square&logo=typescript&logoColor=white)](tsconfig.json)
-[![React Flow](https://img.shields.io/badge/React%20Flow-12-FF0072?style=flat-square&logo=react&logoColor=white)](webview-ui/package.json)
+[![Tests](https://img.shields.io/badge/tests-node%20--test%20passing-22C55E?style=flat-square)](test/scanner.test.ts)
 [![License: MIT](https://img.shields.io/badge/License-MIT-34D399?style=flat-square)](LICENSE)
 
 **Observa en tiempo real cómo evoluciona la arquitectura y el flujo de datos de tu proyecto mientras tú o un agente de IA escriben código.**
 
-[¿Para qué sirve?](#-para-qué-sirve) · [Cómo funciona](#-flujo-en-tiempo-real) · [Lenguajes soportados](#-lenguajes-y-frameworks-soportados) · [Tutorial de uso](#-tutorial-rápido-de-uso) · [Desarrollo y Debug](#-desarrollo-y-empaquetado)
+[¿Para qué sirve?](#-para-qué-sirve) · [Flujo en tiempo real](#-flujo-en-tiempo-real) · [Lenguajes soportados](#-lenguajes-y-frameworks-soportados) · [Controles y atajos](#-controles-y-atajos) · [Seguridad y rendimiento](#-seguridad-y-rendimiento) · [Instalación y desarrollo](#-instalación-local-vsix-y-desarrollo)
 
 </div>
 
@@ -19,14 +19,18 @@
 
 ## 🎯 ¿Para qué sirve?
 
-Cuando trabajas en proyectos medianos o grandes (o cuando un agente de IA genera múltiples archivos a la vez), es fácil perder el mapa mental de **qué pantalla llama a qué endpoint, qué servicio procesa la lógica y qué modelo toca la base de datos**.
+Cuando trabajas en proyectos medianos o grandes (o cuando un agente de IA genera múltiples archivos en ráfaga), es fácil perder el mapa mental de **qué pantalla llama a qué endpoint, qué servicio procesa la lógica y qué modelo toca la base de datos**.
 
-**Live Arch Lens** escanea tu workspace en milisegundos —sin Java, Graphviz ni servidores externos— y dibuja un grafo interactivo por capas conectado directamente a tu código:
+**Live Arch Lens** escanea tu workspace en milisegundos —sin Java, Graphviz, servidores externos ni API keys— y dibuja un grafo interactivo por capas conectado directamente a tu código:
 
-- **⚡ Agent Activity Pulse (30s):** Cada archivo creado o editado brilla automáticamente en el diagrama con un badge **`Nuevo`** o **`Editado`** durante 30 segundos.
-- **🧭 Navegación Bidireccional:** Haz clic en cualquier nodo del diagrama para abrir el archivo exacto y posicionar el cursor en la línea declarada (`L15`, `L42`, etc.).
-- **🧩 Vista por Módulos + Drill-down:** En proyectos grandes (+25 archivos), agrupa automáticamente por dominio de negocio (`payments`, `auth`, `citas`, `analytics`, etc.) y te permite entrar con 1 clic a explorar las capas internas de cada módulo.
-- **🔦 Modo Focus / Spotlight:** Pasa el cursor o haz clic sobre un nodo para atenuar el resto del grafo y resaltar únicamente su cadena conectada (`Frontend → Endpoint → Service → Model`).
+- **⚡ Agent Activity Pulse (30s):** Cada archivo creado o editado brilla automáticamente en el diagrama con un badge **`Nuevo`** o **`Editado`** durante 30 segundos y se apaga solo al expirar la ventana.
+- **🧠 Hover y Mini-Inspector 100% Estático y Offline (0 ms):** Al pasar el cursor o hacer clic en un nodo, muestra al instante su descripción (desde `docstring`/`JSDoc`/`Javadoc` o inferida por código), rutas HTTP reales, métodos públicos y campos de entidades (`PK` / `FK` / tipo) sin consumir tokens ni APIs de IA.
+- **🧩 Navegación para Proyectos Grandes (200+ archivos):**
+  - **Vista `Módulos` + Drill-down:** En proyectos con 25 o más nodos agrupa automáticamente por dominio (`payments`, `analytics`, `citas`, etc.) y permite entrar con 1 clic a sus capas internas.
+  - **`Ocultar Hubs` y `Solo conectados`:** Oculta en reposo los cables repetitivos hacia modelos/servicios muy compartidos (`8+` referencias) y los archivos aislados sin conexiones.
+  - **Sub-grilla multi-columna y Zoom Semántico (LOD):** Evita torres verticales largas y simplifica las tarjetas al alejar el zoom (`< 0.52`).
+  - **Barra adaptable (`@container`):** Se compacta automáticamente en la barra lateral estrecha (Activity Bar) y despliega todos los controles en pestaña amplia del editor.
+- **🗂️ Soporte Multi-Root y Empty State:** Escanea múltiples carpetas raíz simultáneamente (ej. `frontend` y `backend` en un mismo workspace) prefijando los IDs para evitar colisiones, y muestra una guía clara cuando no hay carpeta abierta.
 
 ---
 
@@ -37,14 +41,6 @@ Cuando trabajas en proyectos medianos o grandes (o cuando un agente de IA genera
 ![Live Arch Lens Flow](media/readme-flow.svg)
 
 </div>
-
-> 💡 **Espacio reservado para capturas reales:**  
-> Cuando subas tus capturas o GIFs al repositorio (por ejemplo en `docs/images/`), puedes reemplazar este bloque:
->
-> ```markdown
-> ![Vista de Módulos](docs/images/modules-view.png)
-> ![Modo Focus en acción](docs/images/focus-demo.gif)
-> ```
 
 ---
 
@@ -61,59 +57,57 @@ El escáner (`src/scanner/projectScanner.ts`) clasifica automáticamente cada ar
 
 ---
 
-## 🚀 Tutorial Rápido de Uso
+## 🎮 Controles y Atajos
 
-### Paso 1: Instalar la extensión (`.vsix`)
-1. Descarga o compila el archivo `live-arch-lens-0.3.0.vsix`.
-2. En **VS Code** o **Antigravity**, abre el panel de **Extensiones** (`Ctrl + Shift + X`).
-3. Haz clic en el menú **`...`** (arriba a la derecha del panel) → **`Install from VSIX...`** y selecciona el archivo `.vsix`.
-
-<!-- TODO: Agregar captura de instalación VSIX aquí -->
-
-### Paso 2: Abrir el Mapa de Arquitectura
-Tienes dos formas de abrirlo:
-- Haz clic en el icono de **Live Arch Lens** en la **Activity Bar** (barra lateral izquierda).
-- O presiona `Ctrl + Shift + P` y ejecuta:
-  ```text
-  Live Arch Lens: Open Architecture Map (Editor Tab)
-  ```
-
-### Paso 3: Explorar proyectos grandes sin aglomeración
-1. **Vista Macro (`Módulos`):** Si tu proyecto tiene 25 o más nodos, se abrirá agrupado por módulos de negocio. Pasa el mouse por encima para ver qué módulos se comunican entre sí.
-2. **Drill-down:** Haz clic en cualquier tarjeta de **Módulo** para entrar y ver sus 4 capas internas (`Frontend → Endpoint → Service → Model`). Usa **`← Volver a módulos`** o la tecla **`Esc`** para regresar.
-3. **Modo Focus + Salto al Código:** Dentro de la vista de archivos, haz clic en cualquier nodo para iluminar su cadena exacta de dependencias y abrir el código al lado en la línea precisa.
-4. **Filtros rápidos:** Usa **`Ver todo`**, **`Frontend → API`**, **`Solo Backend`**, el buscador por ruta/clase o los chips de cada capa.
-
-<!-- TODO: Agregar captura del Drill-down y Modo Focus aquí -->
+| Acción | Resultado |
+| :--- | :--- |
+| **Pasar el cursor (`Hover`)** | Tras `180ms`, abre el tooltip flotante con resumen estático, métodos o campos `PK`/`FK`. En grafos `<= 80` nodos también resalta la cadena conectada; en grafos densos (`> 80`) evita recálculos para mantener fluidez. |
+| **Clic en un nodo** | Fija el **Modo Focus** (ilumina toda su cadena `Frontend → Endpoint → Service → Model`), abre el **Mini-Inspector** y salta al archivo en la línea exacta. |
+| **Arrastrar un nodo** | Permite reacomodar tarjetas libremente en el lienzo (`grab`/`grabbing`) sin disparar apertura accidental de archivos ni parpadeo de tooltips. |
+| **Clic en lienzo vacío o `Esc`** | Limpia el **Modo Focus** y cierra el Mini-Inspector (o regresa a la vista de módulos si estás dentro de un Drill-down). |
+| **Botones de barra superior** | Alternar **`Módulos` \| `Archivos`**, presets **`Ver todo` \| `Frontend → API` \| `Solo Backend`**, **`Solo conectados`**, **`Ocultar Hubs`**, buscador por ruta/clase, **`Centrar`** y **`Re-escanear`**. |
 
 ---
 
-## 🛠️ Desarrollo y Empaquetado
+## 🔒 Seguridad y Rendimiento
 
-Si quieres clonar el repositorio, modificar el escáner o compilar tu propio `.vsix`:
+- **100% Local y Offline:** Todo el análisis ocurre dentro del Extension Host; ningún archivo ni fragmento de código sale de tu máquina.
+- **Hardening del Webview y Extension Host:** Política CSP estricta con `nonce` criptográfico, `localResourceRoots` acotado a `dist/webview/`, validación en runtime de mensajes Webview y verificación anti-*Path Traversal* (`isPathInsideRoots`) antes de abrir cualquier documento.
+- **Protección Anti-ReDoS:** Expresiones regulares con cuantificadores acotados y corte temprano en líneas extensas (`> 300` caracteres) para evitar bloqueos con archivos minificados.
+- **Escaneo Eficiente:** Comprobación de `fs.stat` previa a `fs.readFile` (descarta archivos `> 512 KB` antes de cargarlos en RAM), pool de concurrencia acotado (`24` archivos simultáneos, tope de `5000` archivos) y cola `rescanQueued` para ráfagas de edición de agentes de IA.
 
-### 1. Instalar dependencias y compilar
+---
+
+## 🚀 Instalación Local (`.vsix`) y Desarrollo
+
+### Paso 1: Instalar `live-arch-lens-0.6.1.vsix` (~156 KB)
+1. Descarga o compila el archivo `live-arch-lens-0.6.1.vsix`.
+2. En **VS Code** o **Antigravity**, abre **Extensiones** (`Ctrl + Shift + X`).
+3. Haz clic en **`...`** (arriba a la derecha del panel) → **`Install from VSIX...`** y selecciona `live-arch-lens-0.6.1.vsix`.
+4. Abre el icono de **Live Arch Lens** en la Activity Bar o ejecuta con `Ctrl + Shift + P`:
+   ```text
+   Live Arch Lens: Open Architecture Map (Editor Tab)
+   ```
+
+### Paso 2: Desarrollo, Tests y Empaquetado
 ```bash
+# Instalar dependencias
 npm install
+
+# Ejecutar suite de pruebas unitarias (node --test)
+npm test
+
+# Verificación estricta de TypeScript (Extension Host + Webview)
 npm run typecheck
-npm run compile
-```
 
-### 2. Probar en modo Debug (`F5`)
-El repositorio ya incluye `.vscode/launch.json` y una carpeta políglota de ejemplo (`demo-workspace/`) con **Flutter + Java Spring Boot + Python FastAPI + React/TS**:
-1. Abre esta carpeta en VS Code / Antigravity.
-2. Presiona **`F5`** (configuración *"Run Live Arch Lens (Demo Workspace)"*).
-3. En la nueva ventana que se abre, ejecuta `Live Arch Lens: Open Architecture Map (Editor Tab)`.
-4. Edita y guarda cualquier archivo de `demo-workspace/` (`Ctrl + S`) para ver el **Agent Activity Pulse** en vivo.
-
-### 3. Watch en vivo y empaquetado `.vsix`
-```bash
-# Compilación continua mientras desarrollas
+# Compilación en vivo mientras desarrollas
 npm run watch
 
-# Generar instalable .vsix limpio (~144 KB)
+# Generar paquete .vsix limpio (~156 KB)
 npm run package
 ```
+
+Para probar en modo Debug (**`F5`**), abre la carpeta del proyecto en VS Code / Antigravity y selecciona la configuración **"Run Live Arch Lens (Demo Workspace)"** incluida en `.vscode/launch.json`, que abre `demo-workspace/` con ejemplos reales de **Flutter + Java Spring Boot + Python FastAPI + React/TS**.
 
 ---
 
