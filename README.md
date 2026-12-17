@@ -46,7 +46,17 @@ Cuando trabajas en proyectos medianos o grandes (o cuando un agente de IA genera
 
 ## 🧱 Lenguajes y Frameworks Soportados
 
-El escáner (`src/scanner/projectScanner.ts`) clasifica automáticamente cada archivo en **4 capas arquitectónicas** y resuelve llamadas HTTP, `imports`, inyecciones de constructor e implementaciones (`Interface → Impl`):
+Actualmente el escáner (`src/scanner/projectScanner.ts`) está adaptado para estos lenguajes y extensiones:
+
+- **TypeScript / JavaScript** (`.ts`, `.tsx`, `.js`, `.jsx`) — React, Next.js App Router, Express, NestJS, TypeORM, Drizzle, Mongoose, `fetch` y `axios`.
+- **Java** (`.java`) — Spring Boot (`@RestController`, `@Service`, `@Repository`, `JpaRepository`, `@Entity`) y Jakarta JAX-RS.
+- **Python** (`.py`) — FastAPI, Flask, Django / DRF, Pydantic, SQLAlchemy, SQLModel, `requests` y `httpx`.
+- **Flutter / Dart** (`.dart`) — Widgets (`Stateless`, `Stateful`, `ConsumerWidget`, `GetView`), `Bloc`, `Cubit`, `Provider`, `GetX`, modelos `fromJson`/`freezed`/`JsonSerializable`, `http` y `Dio`.
+- **Esquemas y BD** (`.prisma`, `.sql`) — Modelos Prisma (`model`) y tablas SQL (`CREATE TABLE`).
+
+> *Nota: otros lenguajes como C#, Go, PHP o Ruby aún no cuentan con parser dedicado en esta versión.*
+
+Clasificación automática en **4 capas arquitectónicas**:
 
 | Capa | Color | Qué detecta |
 | :--- | :---: | :--- |
