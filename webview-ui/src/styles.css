@@ -429,7 +429,6 @@ body,
 }
 
 .arch-node:hover {
-  transform: translateY(-1.5px);
   background: var(--bg-card-hover);
 }
 
@@ -794,7 +793,8 @@ body,
 }
 
 .react-flow__nodes {
-  z-index: 2 !important;
+  position: relative;
+  z-index: 10 !important;
 }
 
 .react-flow__edges,
