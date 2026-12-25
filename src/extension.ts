@@ -221,7 +221,24 @@ class ArchLensController implements vscode.Disposable {
       this.scheduleDebouncedScan();
     });
 
-    this.disposables.push(watcher, onCreated, onChanged, onDeleted, onSaved, onWorkspaceFolders);
+    const onActiveEditor = vscode.window.onDidChangeActiveTextEditor((editor) => {
+      const filePath =
+        editor && editor.document.uri.scheme === 'file' ? editor.document.uri.fsPath : null;
+      this.broadcast({
+        type: 'ACTIVE_FILE_CHANGED',
+        payload: { filePath },
+      });
+    });
+
+    this.disposables.push(
+      watcher,
+      onCreated,
+      onChanged,
+      onDeleted,
+      onSaved,
+      onWorkspaceFolders,
+      onActiveEditor
+    );
   }
 
   private async handleWebviewMessage(
@@ -241,6 +258,13 @@ class ArchLensController implements vscode.Disposable {
           } satisfies ExtensionToWebviewMessage);
         }
         await this.triggerScan();
+        const activeEditor = vscode.window.activeTextEditor;
+        if (activeEditor && activeEditor.document.uri.scheme === 'file') {
+          void webview.postMessage({
+            type: 'ACTIVE_FILE_CHANGED',
+            payload: { filePath: activeEditor.document.uri.fsPath },
+          } satisfies ExtensionToWebviewMessage);
+        }
         break;
       }
 
@@ -268,6 +292,64 @@ class ArchLensController implements vscode.Disposable {
         await this.navigateToCode(payload.filePath, payload.lineNumber);
         break;
       }
+
+      case 'EXPORT_DIAGRAM': {
+        const payload = (
+          message as {
+            payload?: { format?: unknown; content?: unknown; suggestedName?: unknown };
+          }
+        ).payload;
+        if (
+          !payload ||
+          (payload.format !== 'mermaid' && payload.format !== 'svg') ||
+          typeof payload.content !== 'string' ||
+          payload.content.length === 0 ||
+          payload.content.length > 2 * 1024 * 1024
+        ) {
+          return;
+        }
+        const safeName =
+          typeof payload.suggestedName === 'string' && payload.suggestedName.trim().length > 0
+            ? payload.suggestedName.replace(/[^A-Za-z0-9._-]/g, '-')
+            : 'architecture';
+        await this.exportDiagramToFile(payload.format, payload.content, safeName);
+        break;
+      }
+    }
+  }
+
+  private async exportDiagramToFile(
+    format: 'mermaid' | 'svg',
+    content: string,
+    suggestedBaseName: string
+  ): Promise<void> {
+    const ext = format === 'mermaid' ? 'mmd' : 'svg';
+    const rootUri = vscode.workspace.workspaceFolders?.[0]?.uri;
+    const defaultUri = rootUri
+      ? vscode.Uri.joinPath(rootUri, `${suggestedBaseName}.${ext}`)
+      : vscode.Uri.file(`${suggestedBaseName}.${ext}`);
+
+    const filters: Record<string, string[]> =
+      format === 'mermaid' ? { 'Mermaid Diagram': ['mmd', 'md'] } : { 'SVG Image': ['svg'] };
+
+    const targetUri = await vscode.window.showSaveDialog({
+      defaultUri,
+      filters,
+      saveLabel: 'Exportar diagrama',
+    });
+
+    if (!targetUri) {
+      return;
+    }
+
+    try {
+      await vscode.workspace.fs.writeFile(targetUri, Buffer.from(content, 'utf8'));
+      void vscode.window.showInformationMessage(
+        `Live Arch Lens: Diagrama exportado en ${path.basename(targetUri.fsPath)}`
+      );
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      void vscode.window.showErrorMessage(`Live Arch Lens: Error al exportar (${msg})`);
     }
   }
 

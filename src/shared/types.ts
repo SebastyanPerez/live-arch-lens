@@ -74,6 +74,12 @@ export type ExtensionToWebviewMessage =
       payload: {
         scanning: boolean;
       };
+    }
+  | {
+      type: 'ACTIVE_FILE_CHANGED';
+      payload: {
+        filePath: string | null;
+      };
     };
 
 export type WebviewToExtensionMessage =
@@ -92,4 +98,12 @@ export type WebviewToExtensionMessage =
     }
   | {
       type: 'OPEN_IN_PANEL';
+    }
+  | {
+      type: 'EXPORT_DIAGRAM';
+      payload: {
+        format: 'mermaid' | 'svg';
+        content: string;
+        suggestedName: string;
+      };
     };
