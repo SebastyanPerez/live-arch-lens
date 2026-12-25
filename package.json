@@ -2,7 +2,7 @@
   "name": "live-arch-lens",
   "displayName": "Live Arch Lens",
   "description": "Real-time architectural layer and data-flow visualizer with AI agent activity pulse and bidirectional code navigation.",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "publisher": "live-arch-lens",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -91,7 +91,7 @@
     "build": "node esbuild.js",
     "watch": "node esbuild.js --watch",
     "typecheck": "tsc --noEmit && tsc --noEmit -p webview-ui/tsconfig.json",
-    "test": "node -e \"require('esbuild').buildSync({ entryPoints: ['test/scanner.test.ts'], bundle: true, platform: 'node', format: 'cjs', outfile: 'dist-test/scanner.test.cjs' })\" && node --test dist-test/scanner.test.cjs",
+    "test": "node -e \"const esbuild = require('esbuild'); esbuild.buildSync({ entryPoints: ['test/scanner.test.ts'], bundle: true, platform: 'node', format: 'cjs', outfile: 'dist-test/scanner.test.cjs' }); esbuild.buildSync({ entryPoints: ['test/exportDiagram.test.ts'], bundle: true, platform: 'node', format: 'cjs', outfile: 'dist-test/exportDiagram.test.cjs' });\" && node --test dist-test/scanner.test.cjs dist-test/exportDiagram.test.cjs",
     "package": "vsce package --no-dependencies --readme-path docs/MARKETPLACE.md"
   },
   "dependencies": {
