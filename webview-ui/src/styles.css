@@ -219,6 +219,12 @@ body,
   border-color: #465978;
 }
 
+.action-btn.is-toggled {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
+}
+
 .action-btn:focus-visible,
 .filter-chip:focus-visible,
 .layer-toggle:focus-visible {

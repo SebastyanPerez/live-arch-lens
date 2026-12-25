@@ -28,7 +28,15 @@ import {
   buildLayoutedElements,
   buildModuleClusterElements,
   computeConnectedChain,
+  MODULE_NODE_HEIGHT,
+  MODULE_NODE_WIDTH,
+  NODE_HEIGHT,
+  NODE_WIDTH,
 } from './layout/dagreLayout';
+import {
+  generateMermaidFromElements,
+  generateSvgFromElements,
+} from './utils/exportDiagram';
 import { vscodeBridge } from './vscodeApi';
 
 type ViewMode = 'MODULES' | 'FILES';
@@ -51,16 +59,20 @@ function ArchFlowCanvas() {
   const [selectedModule, setSelectedModule] = useState<string | null>(null);
   const [hideIsolated, setHideIsolated] = useState<boolean>(false);
   const [hideHubEdges, setHideHubEdges] = useState<boolean>(true);
+  const [followActiveFile, setFollowActiveFile] = useState<boolean>(true);
+  const [activeFilePath, setActiveFilePath] = useState<string | null>(null);
   const [isCompactZoom, setIsCompactZoom] = useState<boolean>(false);
   const [lockedFocusId, setLockedFocusId] = useState<string | null>(null);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const hasAutoPickedMode = useRef<boolean>(false);
   const hoverTimerRef = useRef<number | null>(null);
   const isInteractingRef = useRef<boolean>(false);
+  const manualPositionsRef = useRef<Map<string, { x: number; y: number }>>(new Map());
+  const lastLayoutScopeKeyRef = useRef<string>('');
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<AnyCanvasNodeData>>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
-  const { fitView } = useReactFlow();
+  const { fitView, setCenter, getZoom } = useReactFlow();
 
   // Zoom Semántico (LOD): cambiar a tarjetas compactas solo al cruzar el umbral 0.52
   useOnViewportChange({
@@ -89,6 +101,8 @@ function ArchFlowCanvas() {
         }
       } else if (msg.type === 'SCAN_STATUS') {
         setIsScanning(msg.payload.scanning);
+      } else if (msg.type === 'ACTIVE_FILE_CHANGED') {
+        setActiveFilePath(msg.payload.filePath);
       }
     };
 
@@ -220,23 +234,67 @@ function ArchFlowCanvas() {
     }
   }, [graph, selectedModule]);
 
-  // Recalcular layout Dagre cada vez que cambia el subgrafo o el modo de vista
+  const layoutScopeKey = useMemo(() => {
+    const layersKey = Array.from(enabledLayers).sort().join(',');
+    return `${graph?.workspaceName ?? ''}|${viewMode}|${selectedModule ?? ''}|${preset}|${layersKey}|${hideIsolated}|${searchQuery.trim()}`;
+  }, [graph?.workspaceName, viewMode, selectedModule, preset, enabledLayers, hideIsolated, searchQuery]);
+
+  // Recalcular layout Dagre conservando posiciones arrastradas y evitando reiniciar cámara en guardados en vivo
   useEffect(() => {
     const layouted = isMacroModuleView
       ? buildModuleClusterElements(filteredGraph.nodes, filteredGraph.edges)
       : buildLayoutedElements(filteredGraph.nodes, filteredGraph.edges);
 
-    setNodes(layouted.nodes);
+    const nodesWithManualPos = layouted.nodes.map((node) => {
+      const saved = manualPositionsRef.current.get(node.id);
+      return saved ? { ...node, position: saved } : node;
+    });
+
+    setNodes(nodesWithManualPos);
     setEdges(layouted.edges);
 
-    if (layouted.nodes.length > 0) {
+    const scopeChanged = layoutScopeKey !== lastLayoutScopeKeyRef.current;
+    if (scopeChanged && nodesWithManualPos.length > 0) {
+      lastLayoutScopeKeyRef.current = layoutScopeKey;
       const timer = window.setTimeout(() => {
         void fitView({ padding: 0.18, duration: 240, maxZoom: 1.15 });
       }, 40);
       return () => window.clearTimeout(timer);
     }
+    if (nodesWithManualPos.length > 0) {
+      lastLayoutScopeKeyRef.current = layoutScopeKey;
+    }
     return undefined;
-  }, [filteredGraph, isMacroModuleView, setNodes, setEdges, fitView]);
+  }, [filteredGraph, isMacroModuleView, layoutScopeKey, setNodes, setEdges, fitView]);
+
+  // Sincronización Editor -> Grafo (Follow Active File)
+  useEffect(() => {
+    if (!followActiveFile || !activeFilePath || !graph || nodes.length === 0) {
+      return;
+    }
+    const normActive = activeFilePath.replace(/\\/g, '/').toLowerCase();
+    const matchedArch = graph.nodes.find(
+      (n) => n.filePath.replace(/\\/g, '/').toLowerCase() === normActive
+    );
+    if (!matchedArch) {
+      return;
+    }
+
+    const targetNodeId = isMacroModuleView ? `mod:${matchedArch.moduleName}` : matchedArch.id;
+    const targetFlowNode = nodes.find((n) => n.id === targetNodeId);
+    if (!targetFlowNode) {
+      return;
+    }
+
+    setLockedFocusId((prev) => (prev === targetNodeId ? prev : targetNodeId));
+    const w = targetFlowNode.type === 'moduleNode' ? MODULE_NODE_WIDTH : NODE_WIDTH;
+    const h = targetFlowNode.type === 'moduleNode' ? MODULE_NODE_HEIGHT : NODE_HEIGHT;
+    const currentZoom = Math.max(0.45, getZoom());
+    void setCenter(targetFlowNode.position.x + w / 2, targetFlowNode.position.y + h / 2, {
+      zoom: currentZoom,
+      duration: 240,
+    });
+  }, [followActiveFile, activeFilePath, graph, nodes, isMacroModuleView, setCenter, getZoom]);
 
   // En grafos densos (> 80 nodos), el hover solo muestra el tooltip sin recalcular Focus Mode
   const isDenseNodeGraph = filteredGraph.nodes.length > 80;
@@ -387,6 +445,17 @@ function ArchFlowCanvas() {
     isInteractingRef.current = false;
   }, []);
 
+  const handleNodeDragStop = useCallback(
+    (_event: unknown, node: Node<AnyCanvasNodeData>) => {
+      isInteractingRef.current = false;
+      manualPositionsRef.current.set(node.id, {
+        x: node.position.x,
+        y: node.position.y,
+      });
+    },
+    []
+  );
+
   const handlePaneClick = useCallback(() => {
     setLockedFocusId(null);
   }, []);
@@ -406,6 +475,33 @@ function ArchFlowCanvas() {
   const handleOpenInPanel = useCallback(() => {
     vscodeBridge.postMessage({ type: 'OPEN_IN_PANEL' });
   }, []);
+
+  const handleExport = useCallback(
+    (format: 'mermaid' | 'svg') => {
+      if (displayNodes.length === 0) {
+        return;
+      }
+      const title = selectedModule
+        ? `${graph?.workspaceName ?? 'workspace'} (${selectedModule})`
+        : graph?.workspaceName ?? 'Live Arch Lens';
+      const content =
+        format === 'mermaid'
+          ? generateMermaidFromElements(displayNodes, displayEdges, title)
+          : generateSvgFromElements(displayNodes, displayEdges, title);
+      const baseSlug = (selectedModule ?? graph?.workspaceName ?? 'arch-lens')
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '-');
+      vscodeBridge.postMessage({
+        type: 'EXPORT_DIAGRAM',
+        payload: {
+          format,
+          content,
+          suggestedName: `${baseSlug}-arch`,
+        },
+      });
+    },
+    [displayNodes, displayEdges, graph?.workspaceName, selectedModule]
+  );
 
   const handleResetFilters = useCallback(() => {
     setSearchQuery('');
@@ -494,6 +590,41 @@ function ArchFlowCanvas() {
                 <span>{recentActivityCount} activo{recentActivityCount > 1 ? 's' : ''} (30s)</span>
               </div>
             )}
+
+            <button
+              type="button"
+              className={`action-btn ${followActiveFile ? 'is-toggled' : ''}`}
+              onClick={() => setFollowActiveFile((v) => !v)}
+              title="Resaltar automáticamente en el grafo el archivo abierto en el editor"
+              aria-pressed={followActiveFile}
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <circle cx="8" cy="8" r="5" stroke="currentColor" strokeWidth="1.5" />
+                <circle cx="8" cy="8" r="1.8" fill="currentColor" />
+              </svg>
+              <span className="btn-label">Seguir</span>
+            </button>
+
+            <div className="preset-group export-group" role="group" aria-label="Exportar diagrama">
+              <button
+                type="button"
+                className="filter-chip"
+                onClick={() => handleExport('mermaid')}
+                disabled={displayNodes.length === 0}
+                title="Exportar vista actual como diagrama Mermaid (.mmd)"
+              >
+                MMD
+              </button>
+              <button
+                type="button"
+                className="filter-chip"
+                onClick={() => handleExport('svg')}
+                disabled={displayNodes.length === 0}
+                title="Exportar vista actual como imagen vectorial (.svg)"
+              >
+                SVG
+              </button>
+            </div>
 
             <button
               type="button"
@@ -729,7 +860,7 @@ function ArchFlowCanvas() {
             onMoveStart={handleInteractionStart}
             onMoveEnd={handleInteractionEnd}
             onNodeDragStart={handleInteractionStart}
-            onNodeDragStop={handleInteractionEnd}
+            onNodeDragStop={handleNodeDragStop}
             onPaneClick={handlePaneClick}
             nodeTypes={nodeTypes}
             elevateEdgesOnSelect={false}
