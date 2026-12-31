@@ -23,6 +23,7 @@ import {
   LayerFilterPreset,
 } from '../../src/shared/types';
 import { ArchNode, LAYER_META } from './components/ArchNode';
+import { LaneBoundaryNode, LaneBoundaryNodeData } from './components/LaneBoundaryNode';
 import { ModuleNode, ModuleNodeData } from './components/ModuleNode';
 import {
   buildLayoutedElements,
@@ -34,19 +35,21 @@ import {
   NODE_WIDTH,
 } from './layout/dagreLayout';
 import {
+  generateHtmlReportFromElements,
   generateMermaidFromElements,
   generateSvgFromElements,
 } from './utils/exportDiagram';
 import { vscodeBridge } from './vscodeApi';
 
 type ViewMode = 'MODULES' | 'FILES';
-type AnyCanvasNodeData = ArchNodeData | ModuleNodeData;
+type AnyCanvasNodeData = ArchNodeData | ModuleNodeData | LaneBoundaryNodeData;
 
 const ALL_LAYERS: ArchLayer[] = ['FRONTEND', 'ENDPOINT', 'SERVICE', 'MODEL'];
 
 const nodeTypes: NodeTypes = {
   archNode: ArchNode,
   moduleNode: ModuleNode,
+  laneBoundary: LaneBoundaryNode,
 };
 
 function ArchFlowCanvas() {
@@ -321,6 +324,12 @@ function ArchFlowCanvas() {
       return nodes;
     }
     return nodes.map((node) => {
+      if (node.type === 'laneBoundary') {
+        return {
+          ...node,
+          className: 'is-lane-subtle',
+        };
+      }
       const isRoot = node.id === activeFocusId;
       const inChain = focusedChain.nodeIds.has(node.id);
       return {
@@ -332,7 +341,11 @@ function ArchFlowCanvas() {
 
   const hubCount = useMemo(
     () =>
-      nodes.filter((n) => Boolean((n.data as { isHub?: boolean } | undefined)?.isHub)).length,
+      nodes.filter(
+        (n) =>
+          n.type === 'archNode' &&
+          Boolean((n.data as { isHub?: boolean } | undefined)?.isHub)
+      ).length,
     [nodes]
   );
 
@@ -385,6 +398,9 @@ function ArchFlowCanvas() {
   );
 
   const handleNodeClick = useCallback((_event: React.MouseEvent, node: Node<AnyCanvasNodeData>) => {
+    if (node.type === 'laneBoundary') {
+      return;
+    }
     if (node.type === 'moduleNode') {
       const modData = node.data as ModuleNodeData;
       setLockedFocusId(null);
@@ -413,7 +429,7 @@ function ArchFlowCanvas() {
 
   const handleNodeMouseEnter = useCallback(
     (_event: React.MouseEvent, node: Node<AnyCanvasNodeData>) => {
-      if (isInteractingRef.current) {
+      if (isInteractingRef.current || node.type === 'laneBoundary') {
         return;
       }
       clearHoverTimer();
@@ -477,7 +493,7 @@ function ArchFlowCanvas() {
   }, []);
 
   const handleExport = useCallback(
-    (format: 'mermaid' | 'svg') => {
+    (format: 'mermaid' | 'svg' | 'html') => {
       if (displayNodes.length === 0) {
         return;
       }
@@ -487,7 +503,9 @@ function ArchFlowCanvas() {
       const content =
         format === 'mermaid'
           ? generateMermaidFromElements(displayNodes, displayEdges, title)
-          : generateSvgFromElements(displayNodes, displayEdges, title);
+          : format === 'html'
+            ? generateHtmlReportFromElements(displayNodes, displayEdges, title)
+            : generateSvgFromElements(displayNodes, displayEdges, title);
       const baseSlug = (selectedModule ?? graph?.workspaceName ?? 'arch-lens')
         .toLowerCase()
         .replace(/[^a-z0-9_-]+/g, '-');
@@ -623,6 +641,15 @@ function ArchFlowCanvas() {
                 title="Exportar vista actual como imagen vectorial (.svg)"
               >
                 SVG
+              </button>
+              <button
+                type="button"
+                className="filter-chip"
+                onClick={() => handleExport('html')}
+                disabled={displayNodes.length === 0}
+                title="Exportar reporte ejecutivo HTML autónomo con tarjetas de resumen (.html)"
+              >
+                HTML
               </button>
             </div>
 
@@ -871,10 +898,10 @@ function ArchFlowCanvas() {
             proOptions={{ hideAttribution: true }}
           >
             <Background
-              variant={BackgroundVariant.Dots}
-              gap={22}
-              size={1.2}
-              color="#243042"
+              variant={BackgroundVariant.Lines}
+              gap={40}
+              lineWidth={0.6}
+              color="#152238"
             />
             <Controls showInteractive={false} position="bottom-left" />
             <MiniMap
@@ -882,13 +909,22 @@ function ArchFlowCanvas() {
               pannable
               zoomable
               nodeColor={(node) => {
+                if (node.type === 'laneBoundary') {
+                  return 'transparent';
+                }
                 if (node.type === 'moduleNode') {
-                  return '#38BDF8';
+                  return '#22D3EE';
                 }
                 const d = node.data as ArchNodeData | undefined;
+                if (d?.semanticRole === 'AUTH') {
+                  return '#FB7185';
+                }
+                if (d?.semanticRole === 'EVENT_BUS') {
+                  return '#FB923C';
+                }
                 return d?.layer ? LAYER_META[d.layer].accent : '#64748B';
               }}
-              maskColor="rgba(9, 12, 17, 0.76)"
+              maskColor="rgba(2, 6, 23, 0.78)"
             />
           </ReactFlow>
         )}
@@ -1062,6 +1098,10 @@ function ArchFlowCanvas() {
             <span className="legend-item">
               <span className="legend-line is-reference" />
               Referencia
+            </span>
+            <span className="legend-item">
+              <span className="legend-line is-auth" />
+              Auth
             </span>
             <span className="legend-sep">·</span>
             <span className="legend-hint">Clic: abrir código · Esc: limpiar foco</span>

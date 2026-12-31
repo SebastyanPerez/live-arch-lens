@@ -69,19 +69,37 @@ function LayerIcon({ layer }: { layer: ArchLayer }) {
 export const ArchNode = memo(function ArchNode({ data }: NodeProps<Node<FlowArchNodeData>>) {
   const meta = LAYER_META[data.layer];
   const pulseLabel = data.changeKind === 'created' ? 'Nuevo' : 'Editado';
+  const roleClass =
+    data.semanticRole === 'AUTH'
+      ? 'role-auth'
+      : data.semanticRole === 'EVENT_BUS'
+        ? 'role-event-bus'
+        : '';
 
   return (
     <div
-      className={`arch-node ${meta.className} ${data.recentlyModified ? 'is-recent' : ''} ${data.isHub ? 'is-hub' : ''}`}
+      className={`arch-node ${meta.className} ${roleClass} ${data.recentlyModified ? 'is-recent' : ''} ${data.isHub ? 'is-hub' : ''}`}
       title={`Abrir ${data.relativePath}:${data.lineNumber}`}
     >
       <Handle type="target" position={Position.Left} className="arch-handle" />
 
       <div className="arch-node-header">
-        <span className={`layer-badge ${meta.className}`}>
-          <LayerIcon layer={data.layer} />
-          <span>{meta.title}</span>
-        </span>
+        <div className="arch-node-badges">
+          <span className={`layer-badge ${meta.className}`}>
+            <LayerIcon layer={data.layer} />
+            <span>{meta.title}</span>
+          </span>
+          {data.semanticRole === 'AUTH' && (
+            <span className="role-badge is-auth" title="Seguridad / Autenticación">
+              AUTH
+            </span>
+          )}
+          {data.semanticRole === 'EVENT_BUS' && (
+            <span className="role-badge is-bus" title="Event Bus / Mensajería Asíncrona">
+              BUS
+            </span>
+          )}
+        </div>
 
         <div className="arch-node-meta">
           {data.isHub && (
@@ -101,7 +119,10 @@ export const ArchNode = memo(function ArchNode({ data }: NodeProps<Node<FlowArch
         </div>
       </div>
 
-      <div className="arch-node-title">{data.label}</div>
+      <div className="arch-node-title-row">
+        <div className="arch-node-title">{data.label}</div>
+        {data.techStack && <span className="tech-stack-pill">{data.techStack}</span>}
+      </div>
       <div className="arch-node-path">{data.relativePath}</div>
 
       {data.summary && <div className="arch-node-summary">{data.summary}</div>}
