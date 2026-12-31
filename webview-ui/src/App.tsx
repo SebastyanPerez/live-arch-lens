@@ -15,16 +15,15 @@ import {
   useReactFlow,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import {
-  ArchGraphPayload,
-  ArchLayer,
-  ArchNodeData,
-  ExtensionToWebviewMessage,
-  LayerFilterPreset,
-} from '../../src/shared/types';
+import { ArchLayer, ArchNodeData, LayerFilterPreset } from '../../src/shared/types';
 import { ArchNode, LAYER_META } from './components/ArchNode';
+import { CanvasLegend } from './components/CanvasLegend';
+import { FocusInspector } from './components/FocusInspector';
+import { HoverTooltip } from './components/HoverTooltip';
 import { LaneBoundaryNode, LaneBoundaryNodeData } from './components/LaneBoundaryNode';
 import { ModuleNode, ModuleNodeData } from './components/ModuleNode';
+import { Toolbar, ViewMode } from './components/Toolbar';
+import { useVsCodeGraph } from './hooks/useVsCodeGraph';
 import {
   buildLayoutedElements,
   buildModuleClusterElements,
@@ -41,7 +40,6 @@ import {
 } from './utils/exportDiagram';
 import { vscodeBridge } from './vscodeApi';
 
-type ViewMode = 'MODULES' | 'FILES';
 type AnyCanvasNodeData = ArchNodeData | ModuleNodeData | LaneBoundaryNodeData;
 
 const ALL_LAYERS: ArchLayer[] = ['FRONTEND', 'ENDPOINT', 'SERVICE', 'MODEL'];
@@ -53,8 +51,6 @@ const nodeTypes: NodeTypes = {
 };
 
 function ArchFlowCanvas() {
-  const [graph, setGraph] = useState<ArchGraphPayload | null>(null);
-  const [isScanning, setIsScanning] = useState<boolean>(true);
   const [preset, setPreset] = useState<LayerFilterPreset>('ALL');
   const [enabledLayers, setEnabledLayers] = useState<Set<ArchLayer>>(() => new Set(ALL_LAYERS));
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -63,15 +59,17 @@ function ArchFlowCanvas() {
   const [hideIsolated, setHideIsolated] = useState<boolean>(false);
   const [hideHubEdges, setHideHubEdges] = useState<boolean>(true);
   const [followActiveFile, setFollowActiveFile] = useState<boolean>(true);
-  const [activeFilePath, setActiveFilePath] = useState<string | null>(null);
   const [isCompactZoom, setIsCompactZoom] = useState<boolean>(false);
   const [lockedFocusId, setLockedFocusId] = useState<string | null>(null);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
-  const hasAutoPickedMode = useRef<boolean>(false);
+
   const hoverTimerRef = useRef<number | null>(null);
   const isInteractingRef = useRef<boolean>(false);
   const manualPositionsRef = useRef<Map<string, { x: number; y: number }>>(new Map());
   const lastLayoutScopeKeyRef = useRef<string>('');
+
+  const { graph, isScanning, activeFilePath, requestRescan, openFile, openInPanel } =
+    useVsCodeGraph(() => setViewMode('MODULES'));
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<AnyCanvasNodeData>>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
@@ -85,39 +83,7 @@ function ArchFlowCanvas() {
     },
   });
 
-  // Escuchar mensajes entrantes desde el Extension Host
-  useEffect(() => {
-    const handleMessage = (event: MessageEvent<ExtensionToWebviewMessage>) => {
-      const msg = event.data;
-      if (!msg || typeof msg !== 'object') {
-        return;
-      }
-      if (msg.type === 'GRAPH_UPDATED') {
-        setGraph(msg.payload);
-        setIsScanning(false);
-        if (!hasAutoPickedMode.current && msg.payload.nodes.length > 0) {
-          hasAutoPickedMode.current = true;
-          const uniqueMods = new Set(msg.payload.nodes.map((n) => n.moduleName));
-          if (msg.payload.nodes.length >= 25 && uniqueMods.size >= 2) {
-            setViewMode('MODULES');
-          }
-        }
-      } else if (msg.type === 'SCAN_STATUS') {
-        setIsScanning(msg.payload.scanning);
-      } else if (msg.type === 'ACTIVE_FILE_CHANGED') {
-        setActiveFilePath(msg.payload.filePath);
-      }
-    };
-
-    window.addEventListener('message', handleMessage);
-    vscodeBridge.postMessage({ type: 'READY' });
-
-    return () => {
-      window.removeEventListener('message', handleMessage);
-    };
-  }, []);
-
-  // Permitir salir del modo Focus o Drill-down con tecla Escape
+  // Salir del modo Focus o Drill-down con tecla Escape
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -140,7 +106,6 @@ function ArchFlowCanvas() {
     };
   }, []);
 
-  // Aplicar filtros rápidos por capa
   const applyPreset = useCallback((nextPreset: LayerFilterPreset) => {
     setPreset(nextPreset);
     if (nextPreset === 'ALL') {
@@ -152,23 +117,25 @@ function ArchFlowCanvas() {
     }
   }, []);
 
-  const toggleSingleLayer = useCallback((layer: ArchLayer) => {
-    setEnabledLayers((prev) => {
-      const next = new Set(prev);
-      if (next.has(layer)) {
-        if (next.size === 1) {
-          return prev;
+  const toggleSingleLayer = useCallback(
+    (layer: ArchLayer) => {
+      setEnabledLayers((prev) => {
+        const next = new Set(prev);
+        if (next.has(layer)) {
+          if (next.size === 1) {
+            return prev;
+          }
+          next.delete(layer);
+        } else {
+          next.add(layer);
         }
-        next.delete(layer);
-      } else {
-        next.add(layer);
-      }
-      setPreset(next.size === ALL_LAYERS.length ? 'ALL' : preset);
-      return next;
-    });
-  }, [preset]);
+        setPreset(next.size === ALL_LAYERS.length ? 'ALL' : preset);
+        return next;
+      });
+    },
+    [preset]
+  );
 
-  // Filtrar nodos por capa + buscador semántico
   const filteredGraph = useMemo(() => {
     if (!graph) {
       return { nodes: [], edges: [], isolatedCount: 0 };
@@ -230,7 +197,6 @@ function ArchFlowCanvas() {
 
   const isMacroModuleView = viewMode === 'MODULES' && selectedModule === null;
 
-  // Limpiar foco o drill-down si el elemento dejó de existir tras filtrar o re-escanear
   useEffect(() => {
     if (selectedModule && graph && !graph.nodes.some((n) => n.moduleName === selectedModule)) {
       setSelectedModule(null);
@@ -242,7 +208,7 @@ function ArchFlowCanvas() {
     return `${graph?.workspaceName ?? ''}|${viewMode}|${selectedModule ?? ''}|${preset}|${layersKey}|${hideIsolated}|${searchQuery.trim()}`;
   }, [graph?.workspaceName, viewMode, selectedModule, preset, enabledLayers, hideIsolated, searchQuery]);
 
-  // Recalcular layout Dagre conservando posiciones arrastradas y evitando reiniciar cámara en guardados en vivo
+  // Recalcular layout conservando posiciones arrastradas y cámara en guardados en vivo
   useEffect(() => {
     const layouted = isMacroModuleView
       ? buildModuleClusterElements(filteredGraph.nodes, filteredGraph.edges)
@@ -299,7 +265,6 @@ function ArchFlowCanvas() {
     });
   }, [followActiveFile, activeFilePath, graph, nodes, isMacroModuleView, setCenter, getZoom]);
 
-  // En grafos densos (> 80 nodos), el hover solo muestra el tooltip sin recalcular Focus Mode
   const isDenseNodeGraph = filteredGraph.nodes.length > 80;
   const activeFocusId = isDenseNodeGraph ? lockedFocusId : (lockedFocusId ?? hoveredNodeId);
 
@@ -325,10 +290,7 @@ function ArchFlowCanvas() {
     }
     return nodes.map((node) => {
       if (node.type === 'laneBoundary') {
-        return {
-          ...node,
-          className: 'is-lane-subtle',
-        };
+        return { ...node, className: 'is-lane-subtle' };
       }
       const isRoot = node.id === activeFocusId;
       const inChain = focusedChain.nodeIds.has(node.id);
@@ -354,16 +316,9 @@ function ArchFlowCanvas() {
       if (!hideHubEdges || isMacroModuleView) {
         return edges;
       }
-      // En reposo, ocultar aristas hacia nodos Hub (ej. modelos compartidos por 8+ servicios)
       return edges.map((edge) => {
         const meta = edge.data as { isHubEdge?: boolean; isHot?: boolean } | undefined;
-        if (meta?.isHubEdge && !meta.isHot) {
-          return {
-            ...edge,
-            hidden: true,
-          };
-        }
-        return edge;
+        return meta?.isHubEdge && !meta.isHot ? { ...edge, hidden: true } : edge;
       });
     }
     return edges.map((edge) => {
@@ -397,35 +352,31 @@ function ArchFlowCanvas() {
     [hoveredNodeId, lockedFocusId, filteredGraph.nodes]
   );
 
-  const handleNodeClick = useCallback((_event: React.MouseEvent, node: Node<AnyCanvasNodeData>) => {
-    if (node.type === 'laneBoundary') {
-      return;
-    }
-    if (node.type === 'moduleNode') {
-      const modData = node.data as ModuleNodeData;
-      setLockedFocusId(null);
-      setHoveredNodeId(null);
-      setSelectedModule(modData.moduleName);
-      return;
-    }
-
-    const archData = node.data as ArchNodeData;
-    setLockedFocusId(node.id);
-    vscodeBridge.postMessage({
-      type: 'OPEN_FILE',
-      payload: {
-        filePath: archData.filePath,
-        lineNumber: archData.lineNumber,
-      },
-    });
-  }, []);
-
   const clearHoverTimer = useCallback(() => {
     if (hoverTimerRef.current !== null) {
       window.clearTimeout(hoverTimerRef.current);
       hoverTimerRef.current = null;
     }
   }, []);
+
+  const handleNodeClick = useCallback(
+    (_event: React.MouseEvent, node: Node<AnyCanvasNodeData>) => {
+      if (node.type === 'laneBoundary') {
+        return;
+      }
+      if (node.type === 'moduleNode') {
+        const modData = node.data as ModuleNodeData;
+        setLockedFocusId(null);
+        setHoveredNodeId(null);
+        setSelectedModule(modData.moduleName);
+        return;
+      }
+      const archData = node.data as ArchNodeData;
+      setLockedFocusId(node.id);
+      openFile(archData.filePath, archData.lineNumber);
+    },
+    [openFile]
+  );
 
   const handleNodeMouseEnter = useCallback(
     (_event: React.MouseEvent, node: Node<AnyCanvasNodeData>) => {
@@ -472,24 +423,13 @@ function ArchFlowCanvas() {
     []
   );
 
-  const handlePaneClick = useCallback(() => {
-    setLockedFocusId(null);
-  }, []);
+  const handlePaneClick = useCallback(() => setLockedFocusId(null), []);
 
   const handleSwitchViewMode = useCallback((nextMode: ViewMode) => {
     setViewMode(nextMode);
     setSelectedModule(null);
     setLockedFocusId(null);
     setHoveredNodeId(null);
-  }, []);
-
-  const handleRescan = useCallback(() => {
-    setIsScanning(true);
-    vscodeBridge.postMessage({ type: 'REQUEST_RESCAN' });
-  }, []);
-
-  const handleOpenInPanel = useCallback(() => {
-    vscodeBridge.postMessage({ type: 'OPEN_IN_PANEL' });
   }, []);
 
   const handleExport = useCallback(
@@ -511,11 +451,7 @@ function ArchFlowCanvas() {
         .replace(/[^a-z0-9_-]+/g, '-');
       vscodeBridge.postMessage({
         type: 'EXPORT_DIAGRAM',
-        payload: {
-          format,
-          content,
-          suggestedName: `${baseSlug}-arch`,
-        },
+        payload: { format, content, suggestedName: `${baseSlug}-arch` },
       });
     },
     [displayNodes, displayEdges, graph?.workspaceName, selectedModule]
@@ -526,13 +462,17 @@ function ArchFlowCanvas() {
     applyPreset('ALL');
   }, [applyPreset]);
 
+  const handleFitView = useCallback(() => {
+    void fitView({ padding: 0.18, duration: 240, maxZoom: 1.15 });
+  }, [fitView]);
+
+  const handleExitDrilldown = useCallback(() => {
+    setSelectedModule(null);
+    setLockedFocusId(null);
+  }, []);
+
   const layerCounts = useMemo(() => {
-    const counts: Record<ArchLayer, number> = {
-      FRONTEND: 0,
-      ENDPOINT: 0,
-      SERVICE: 0,
-      MODEL: 0,
-    };
+    const counts: Record<ArchLayer, number> = { FRONTEND: 0, ENDPOINT: 0, SERVICE: 0, MODEL: 0 };
     if (graph) {
       for (const n of graph.nodes) {
         counts[n.layer]++;
@@ -548,309 +488,42 @@ function ArchFlowCanvas() {
 
   return (
     <div className={`arch-shell ${isCompactZoom ? 'is-compact-zoom' : ''}`}>
-      <header className="arch-toolbar">
-        <div className="toolbar-top">
-          <div className="brand-group">
-            <div className="brand-mark" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-                <rect x="2.5" y="4" width="5" height="5" rx="1.2" stroke="currentColor" strokeWidth="2" />
-                <rect x="2.5" y="15" width="5" height="5" rx="1.2" stroke="currentColor" strokeWidth="2" />
-                <rect x="10" y="9.5" width="5" height="5" rx="1.2" stroke="currentColor" strokeWidth="2" />
-                <circle cx="19.5" cy="12" r="2.5" stroke="currentColor" strokeWidth="2" />
-                <path d="M7.5 6.5H10V11M7.5 17.5H10V13M15 12H17" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-              </svg>
-            </div>
-            <div className="brand-copy">
-              <div className="brand-title-row">
-                <h1 className="brand-title">Live Arch Lens</h1>
-                {graph && <span className="workspace-pill">{graph.workspaceName}</span>}
-              </div>
-              <div className="brand-stats">
-                {graph ? (
-                  <>
-                    <span>
-                      {isMacroModuleView
-                        ? `${nodes.length} módulos (${filteredGraph.nodes.length} archivos)`
-                        : `${filteredGraph.nodes.length} nodos`}
-                    </span>
-                    <span className="stat-sep">·</span>
-                    <span>{edges.length} flujos</span>
-                    <span className="stat-sep">·</span>
-                    <span>{graph.scanDurationMs}ms</span>
-                  </>
-                ) : (
-                  <span>Escaneando arquitectura...</span>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="toolbar-actions">
-            {lockedFocusNode && focusedChain && (
-              <div className="focus-pill" title="Haz clic en el fondo o presiona Esc para salir del modo Focus">
-                <span className="focus-pill-label">
-                  Foco: <strong>{lockedFocusNode.label}</strong> ({focusedChain.nodeIds.size})
-                </span>
-                <button
-                  type="button"
-                  className="focus-pill-clear"
-                  onClick={() => setLockedFocusId(null)}
-                  aria-label="Salir del modo Focus"
-                >
-                  ×
-                </button>
-              </div>
-            )}
-
-            {recentActivityCount > 0 && (
-              <div className="agent-pulse-indicator" title="Archivos creados o editados en los últimos 30 segundos">
-                <span className="pulse-dot" />
-                <span>{recentActivityCount} activo{recentActivityCount > 1 ? 's' : ''} (30s)</span>
-              </div>
-            )}
-
-            <button
-              type="button"
-              className={`action-btn ${followActiveFile ? 'is-toggled' : ''}`}
-              onClick={() => setFollowActiveFile((v) => !v)}
-              title="Resaltar automáticamente en el grafo el archivo abierto en el editor"
-              aria-pressed={followActiveFile}
-            >
-              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <circle cx="8" cy="8" r="5" stroke="currentColor" strokeWidth="1.5" />
-                <circle cx="8" cy="8" r="1.8" fill="currentColor" />
-              </svg>
-              <span className="btn-label">Seguir</span>
-            </button>
-
-            <div className="preset-group export-group" role="group" aria-label="Exportar diagrama">
-              <button
-                type="button"
-                className="filter-chip"
-                onClick={() => handleExport('mermaid')}
-                disabled={displayNodes.length === 0}
-                title="Exportar vista actual como diagrama Mermaid (.mmd)"
-              >
-                MMD
-              </button>
-              <button
-                type="button"
-                className="filter-chip"
-                onClick={() => handleExport('svg')}
-                disabled={displayNodes.length === 0}
-                title="Exportar vista actual como imagen vectorial (.svg)"
-              >
-                SVG
-              </button>
-              <button
-                type="button"
-                className="filter-chip"
-                onClick={() => handleExport('html')}
-                disabled={displayNodes.length === 0}
-                title="Exportar reporte ejecutivo HTML autónomo con tarjetas de resumen (.html)"
-              >
-                HTML
-              </button>
-            </div>
-
-            <button
-              type="button"
-              className="action-btn"
-              onClick={handleRescan}
-              disabled={isScanning}
-              title="Re-escanear workspace ahora"
-            >
-              <svg
-                className={isScanning ? 'spin-icon' : ''}
-                width="13"
-                height="13"
-                viewBox="0 0 16 16"
-                fill="none"
-                aria-hidden="true"
-              >
-                <path
-                  d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1M13.5 2.5V5.5H10.5"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              <span>
-                <span className="btn-label">Re-escanear</span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="action-btn icon-only"
-              onClick={() => void fitView({ padding: 0.18, duration: 240, maxZoom: 1.15 })}
-              title="Centrar y ajustar diagrama a la pantalla"
-              aria-label="Centrar diagrama"
-            >
-              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path
-                  d="M2.5 5.5V2.5H5.5M10.5 2.5H13.5V5.5M13.5 10.5V13.5H10.5M5.5 13.5H2.5V10.5"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-
-            <button
-              type="button"
-              className="action-btn icon-only"
-              onClick={handleOpenInPanel}
-              title="Abrir diagrama en pestaña del editor"
-              aria-label="Abrir diagrama en pestaña del editor"
-            >
-              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path
-                  d="M9.5 2.5H13.5V6.5M13.2 2.8L8.5 7.5M6.5 3.5H3.5C2.95 3.5 2.5 3.95 2.5 4.5V12.5C2.5 13.05 2.95 13.5 3.5 13.5H11.5C12.05 13.5 12.5 13.05 12.5 12.5V9.5"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-          </div>
-        </div>
-
-        <div className="toolbar-controls">
-          <div className="search-box">
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.5" />
-              <path d="M10.5 10.5L13.5 13.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar archivo, clase o ruta (/api/...)..."
-              aria-label="Buscar nodos en la arquitectura"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                className="clear-search-btn"
-                onClick={() => setSearchQuery('')}
-                aria-label="Limpiar búsqueda"
-              >
-                ×
-              </button>
-            )}
-          </div>
-
-          <div className="preset-group" role="group" aria-label="Nivel de agrupación">
-            <button
-              type="button"
-              className={`filter-chip ${viewMode === 'MODULES' ? 'is-active' : ''}`}
-              onClick={() => handleSwitchViewMode('MODULES')}
-              title="Agrupar archivos por módulo/dominio de negocio"
-            >
-              Módulos
-            </button>
-            <button
-              type="button"
-              className={`filter-chip ${viewMode === 'FILES' ? 'is-active' : ''}`}
-              onClick={() => handleSwitchViewMode('FILES')}
-              title="Mostrar todos los archivos individuales"
-            >
-              Archivos
-            </button>
-          </div>
-
-          <div className="preset-group" role="group" aria-label="Filtros rápidos de arquitectura">
-            <button
-              type="button"
-              className={`filter-chip ${preset === 'ALL' && enabledLayers.size === 4 ? 'is-active' : ''}`}
-              onClick={() => applyPreset('ALL')}
-            >
-              Ver todo
-            </button>
-            <button
-              type="button"
-              className={`filter-chip ${preset === 'FRONTEND_API' ? 'is-active' : ''}`}
-              onClick={() => applyPreset('FRONTEND_API')}
-            >
-              Frontend → API
-            </button>
-            <button
-              type="button"
-              className={`filter-chip ${preset === 'BACKEND_ONLY' ? 'is-active' : ''}`}
-              onClick={() => applyPreset('BACKEND_ONLY')}
-            >
-              Solo Backend
-            </button>
-          </div>
-
-          {!isMacroModuleView && (
-            <div className="preset-group" role="group" aria-label="Limpieza visual del grafo">
-              <button
-                type="button"
-                className={`filter-chip ${hideIsolated ? 'is-active' : ''}`}
-                onClick={() => setHideIsolated((v) => !v)}
-                title="Ocultar archivos sin conexiones en el diagrama"
-              >
-                Solo conectados{filteredGraph.isolatedCount > 0 ? ` (-${filteredGraph.isolatedCount})` : ''}
-              </button>
-              {hubCount > 0 && (
-                <button
-                  type="button"
-                  className={`filter-chip ${hideHubEdges ? 'is-active' : ''}`}
-                  onClick={() => setHideHubEdges((v) => !v)}
-                  title="Ocultar cables hacia modelos/servicios muy compartidos (se muestran al hacer Focus)"
-                >
-                  Ocultar Hubs ({hubCount})
-                </button>
-              )}
-            </div>
-          )}
-
-          <div className="layer-toggles" role="group" aria-label="Capas arquitectónicas">
-            {ALL_LAYERS.map((layer) => {
-              const active = enabledLayers.has(layer);
-              const meta = LAYER_META[layer];
-              return (
-                <button
-                  key={layer}
-                  type="button"
-                  onClick={() => toggleSingleLayer(layer)}
-                  className={`layer-toggle ${meta.className} ${active ? 'is-active' : 'is-muted'}`}
-                  title={`Alternar capa ${meta.title}`}
-                >
-                  <span className="layer-swatch" />
-                  <span>{meta.title}</span>
-                  <span className="layer-count">{layerCounts[layer]}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {selectedModule && (
-          <div className="drilldown-bar">
-            <button
-              type="button"
-              className="drilldown-back-btn"
-              onClick={() => {
-                setSelectedModule(null);
-                setLockedFocusId(null);
-              }}
-            >
-              <span aria-hidden="true">←</span>
-              <span>Volver a módulos</span>
-            </button>
-            <span className="drilldown-sep">/</span>
-            <span className="drilldown-current">
-              Módulo <strong>{selectedModule}</strong> ({filteredGraph.nodes.length} archivos)
-            </span>
-          </div>
-        )}
-      </header>
+      <Toolbar
+        graph={graph}
+        isScanning={isScanning}
+        isMacroModuleView={isMacroModuleView}
+        viewMode={viewMode}
+        selectedModule={selectedModule}
+        visibleNodeCount={filteredGraph.nodes.length}
+        visibleModuleCount={nodes.length}
+        visibleEdgeCount={edges.length}
+        isolatedCount={filteredGraph.isolatedCount}
+        hubCount={hubCount}
+        recentActivityCount={recentActivityCount}
+        layerCounts={layerCounts}
+        preset={preset}
+        enabledLayers={enabledLayers}
+        searchQuery={searchQuery}
+        hideIsolated={hideIsolated}
+        hideHubEdges={hideHubEdges}
+        followActiveFile={followActiveFile}
+        lockedFocusNode={lockedFocusNode}
+        focusedChainSize={focusedChain?.nodeIds.size ?? 0}
+        canExport={displayNodes.length > 0}
+        onSearchChange={setSearchQuery}
+        onSwitchViewMode={handleSwitchViewMode}
+        onApplyPreset={applyPreset}
+        onToggleLayer={toggleSingleLayer}
+        onToggleHideIsolated={() => setHideIsolated((v) => !v)}
+        onToggleHideHubEdges={() => setHideHubEdges((v) => !v)}
+        onToggleFollowActiveFile={() => setFollowActiveFile((v) => !v)}
+        onExport={handleExport}
+        onRescan={requestRescan}
+        onFitView={handleFitView}
+        onOpenInPanel={openInPanel}
+        onClearFocus={handlePaneClick}
+        onExitDrilldown={handleExitDrilldown}
+      />
 
       <main className="arch-canvas">
         {graph && filteredGraph.nodes.length === 0 ? (
@@ -930,183 +603,17 @@ function ArchFlowCanvas() {
         )}
 
         {lockedFocusNode && focusedChain && (
-          <aside className="focus-inspector" aria-label="Inspector de nodo enfocado">
-            <div className="inspector-header">
-              <span className={`layer-badge ${LAYER_META[lockedFocusNode.layer].className}`}>
-                {LAYER_META[lockedFocusNode.layer].title}
-              </span>
-              <span className="inspector-module">{lockedFocusNode.moduleName}</span>
-              <button
-                type="button"
-                className="inspector-close"
-                onClick={() => setLockedFocusId(null)}
-                aria-label="Cerrar inspector y salir de foco"
-              >
-                ×
-              </button>
-            </div>
-
-            <div className="inspector-title">{lockedFocusNode.label}</div>
-            <div className="inspector-path">{lockedFocusNode.relativePath}</div>
-
-            {lockedFocusNode.description && (
-              <p className="inspector-desc">{lockedFocusNode.description}</p>
-            )}
-
-            {lockedFocusNode.fields && lockedFocusNode.fields.length > 0 && (
-              <div className="schema-fields">
-                {lockedFocusNode.fields.slice(0, 6).map((f) => (
-                  <div key={f.name} className="schema-field-row">
-                    <span className="schema-field-name">{f.name}</span>
-                    {f.relation && (
-                      <span className={`schema-rel-badge is-${f.relation.toLowerCase()}`}>
-                        {f.relation}
-                      </span>
-                    )}
-                    {f.type && <span className="schema-field-type">{f.type}</span>}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {lockedFocusNode.methods && lockedFocusNode.methods.length > 0 && (
-              <div className="inspector-symbols">
-                {lockedFocusNode.methods.slice(0, 5).map((m) => (
-                  <span key={m} className="inspector-symbol">
-                    {m}()
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {lockedFocusNode.routes && lockedFocusNode.routes.length > 0 && (
-              <div className="inspector-list">
-                {lockedFocusNode.routes.slice(0, 4).map((r, i) => (
-                  <span key={i} className="inspector-chip is-route">
-                    {r.method} {r.rawPath}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {lockedFocusNode.httpCalls && lockedFocusNode.httpCalls.length > 0 && (
-              <div className="inspector-list">
-                {lockedFocusNode.httpCalls.slice(0, 3).map((c, i) => (
-                  <span key={i} className="inspector-chip is-http">
-                    {c.method} {c.normalizedPath}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {lockedFocusNode.symbols && lockedFocusNode.symbols.length > 0 && (
-              <div className="inspector-symbols">
-                {lockedFocusNode.symbols.slice(0, 4).map((sym) => (
-                  <span key={sym} className="inspector-symbol">
-                    {sym}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            <div className="inspector-footer">
-              <span className="inspector-chain-count">
-                {focusedChain.nodeIds.size} nodos en cadena
-              </span>
-              <button
-                type="button"
-                className="inspector-open-btn"
-                onClick={() =>
-                  vscodeBridge.postMessage({
-                    type: 'OPEN_FILE',
-                    payload: {
-                      filePath: lockedFocusNode.filePath,
-                      lineNumber: lockedFocusNode.lineNumber,
-                    },
-                  })
-                }
-              >
-                Ir a L{lockedFocusNode.lineNumber} →
-              </button>
-            </div>
-          </aside>
+          <FocusInspector
+            node={lockedFocusNode}
+            chainSize={focusedChain.nodeIds.size}
+            onClose={handlePaneClick}
+            onOpenFile={openFile}
+          />
         )}
 
-        {hoveredArchNode && (
-          <aside className="hover-tooltip" aria-live="polite">
-            <div className="hover-tooltip-header">
-              <span className={`layer-badge ${LAYER_META[hoveredArchNode.layer].className}`}>
-                {LAYER_META[hoveredArchNode.layer].title}
-              </span>
-              <span className="hover-source-badge">
-                {hoveredArchNode.descriptionSource === 'docstring' ? 'Docstring' : 'Inferido'}
-              </span>
-              <span className="line-pill">L{hoveredArchNode.lineNumber}</span>
-            </div>
+        {hoveredArchNode && <HoverTooltip node={hoveredArchNode} />}
 
-            <div className="hover-tooltip-title">{hoveredArchNode.label}</div>
-            <div className="hover-tooltip-path">{hoveredArchNode.relativePath}</div>
-
-            {hoveredArchNode.description && (
-              <p className="hover-tooltip-desc">{hoveredArchNode.description}</p>
-            )}
-
-            {hoveredArchNode.fields && hoveredArchNode.fields.length > 0 && (
-              <div className="schema-fields">
-                {hoveredArchNode.fields.slice(0, 5).map((f) => (
-                  <div key={f.name} className="schema-field-row">
-                    <span className="schema-field-name">{f.name}</span>
-                    {f.relation && (
-                      <span className={`schema-rel-badge is-${f.relation.toLowerCase()}`}>
-                        {f.relation}
-                      </span>
-                    )}
-                    {f.type && <span className="schema-field-type">{f.type}</span>}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {hoveredArchNode.methods && hoveredArchNode.methods.length > 0 && (
-              <div className="inspector-symbols">
-                {hoveredArchNode.methods.slice(0, 4).map((m) => (
-                  <span key={m} className="inspector-symbol">
-                    {m}()
-                  </span>
-                ))}
-              </div>
-            )}
-
-            <div className="hover-tooltip-hint">Arrastra para mover · Clic para abrir código</div>
-          </aside>
-        )}
-
-        {graph && graph.nodes.length > 0 && (
-          <div className="canvas-legend" aria-label="Leyenda de conexiones">
-            <span className="legend-item">
-              <span className="legend-line is-http" />
-              HTTP
-            </span>
-            <span className="legend-item">
-              <span className="legend-line is-import" />
-              Import
-            </span>
-            <span className="legend-item">
-              <span className="legend-line is-injection" />
-              Inyección
-            </span>
-            <span className="legend-item">
-              <span className="legend-line is-reference" />
-              Referencia
-            </span>
-            <span className="legend-item">
-              <span className="legend-line is-auth" />
-              Auth
-            </span>
-            <span className="legend-sep">·</span>
-            <span className="legend-hint">Clic: abrir código · Esc: limpiar foco</span>
-          </div>
-        )}
+        {graph && graph.nodes.length > 0 && <CanvasLegend />}
       </main>
     </div>
   );
