@@ -104,3 +104,19 @@ test('isPathInsideRoots bloquea Path Traversal, rutas del sistema y carpetas her
   assert.equal(isPathInsideRoots('C:\\Windows\\System32\\drivers\\etc\\hosts', [root]), false);
   assert.equal(isPathInsideRoots(insideFile, []), false);
 });
+
+test('ProjectScanner reutiliza caché incremental por mtimeMs en escaneos consecutivos', async () => {
+  const scanner = new ProjectScanner(new ActivityTracker());
+
+  const first = await scanner.scanWorkspace(DEMO_WORKSPACE);
+  const firstStats = scanner.getLastCacheStats();
+  assert.equal(firstStats.hits, 0);
+  assert.ok(firstStats.misses >= first.nodes.length);
+
+  const second = await scanner.scanWorkspace(DEMO_WORKSPACE);
+  const secondStats = scanner.getLastCacheStats();
+  assert.equal(secondStats.misses, 0);
+  assert.equal(secondStats.hits, firstStats.misses);
+  assert.equal(second.nodes.length, first.nodes.length);
+  assert.equal(second.edges.length, first.edges.length);
+});
