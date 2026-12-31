@@ -2,7 +2,7 @@
 
 ![Live Arch Lens Hero](media/readme-hero.svg)
 
-[![Version](https://img.shields.io/badge/version-0.7.0-38BDF8?style=flat-square&logo=visualstudiocode&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-0.8.0-22D3EE?style=flat-square&logo=visualstudiocode&logoColor=white)](package.json)
 [![VS Code](https://img.shields.io/badge/VS%20Code-%5E1.85.0-007ACC?style=flat-square&logo=visualstudiocode&logoColor=white)](package.json)
 [![Open VSX](https://img.shields.io/badge/Open%20VSX-Antigravity%20Ready-A78BFA?style=flat-square)](package.json)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?style=flat-square&logo=typescript&logoColor=white)](tsconfig.json)
@@ -24,7 +24,8 @@ Cuando trabajas en proyectos medianos o grandes (o cuando un agente de IA genera
 **Live Arch Lens** escanea tu workspace en milisegundos —sin Java, Graphviz, servidores externos ni API keys— y dibuja un grafo interactivo por capas conectado directamente a tu código:
 
 - **⚡ Agent Activity Pulse (30s):** Cada archivo creado o editado brilla automáticamente en el diagrama con un badge **`Nuevo`** o **`Editado`** durante 30 segundos y se apaga solo al expirar la ventana.
-- **🧭 Navegación Bidireccional y Memoria Visual:** Haz clic en un nodo para abrir el código en la línea exacta, o activa **`Seguir`** para que el grafo enfoque automáticamente el archivo que abres en el editor. Además, conserva tu zoom y las posiciones arrastradas entre re-escaneos en vivo y permite exportar la vista a **Mermaid (`.mmd`)** o **SVG (`.svg`)**.
+- **🧭 Navegación Bidireccional y Reportes Ejecutivos:** Haz clic en un nodo para abrir el código en la línea exacta, o activa **`Seguir`** para que el grafo enfoque automáticamente el archivo abierto en el editor. Conserva tu zoom/posiciones entre guardados y exporta en 1 clic a **Mermaid (`.mmd`)**, **SVG (`.svg`)** o **Reporte Ejecutivo HTML autónomo (`.html`)** con tarjetas de resumen.
+- **📐 Diseño Blueprint Jewel-Tone:** Lienzo técnico `#020617` con cuadrícula de `40px`, contenedores punteados por capa (*Bounded Contexts*), flechas direccionales, etiquetas automáticas de stack (`Spring Boot`, `FastAPI`, `Flutter`, `React`, `JPA`) y detección visual de nodos **`AUTH`** (seguridad/JWT en rosa) y **`BUS`** (colas/eventos en naranja).
 - **🧩 Navegación para Proyectos Grandes (200+ archivos):**
   - **Vista `Módulos` + Drill-down:** En proyectos con 25 o más nodos agrupa automáticamente por dominio (`payments`, `analytics`, `citas`, etc.) y permite entrar con 1 clic a sus capas internas.
   - **`Ocultar Hubs` y `Solo conectados`:** Oculta en reposo los cables repetitivos hacia modelos/servicios muy compartidos (`8+` referencias) y los archivos aislados sin conexiones.
@@ -90,10 +91,10 @@ Clasificación automática en **4 capas arquitectónicas**:
 
 ## 🚀 Instalación Local (`.vsix`) y Desarrollo
 
-### Paso 1: Instalar `live-arch-lens-0.7.0.vsix` (~159 KB)
-1. Descarga o compila el archivo `live-arch-lens-0.7.0.vsix`.
+### Paso 1: Instalar `live-arch-lens-0.8.0.vsix` (~162 KB)
+1. Descarga o compila el archivo `live-arch-lens-0.8.0.vsix`.
 2. En **VS Code** o **Antigravity**, abre **Extensiones** (`Ctrl + Shift + X`).
-3. Haz clic en **`...`** (arriba a la derecha del panel) → **`Install from VSIX...`** y selecciona `live-arch-lens-0.7.0.vsix`.
+3. Haz clic en **`...`** (arriba a la derecha del panel) → **`Install from VSIX...`** y selecciona `live-arch-lens-0.8.0.vsix`.
 4. Abre el icono de **Live Arch Lens** en la Activity Bar o ejecuta con `Ctrl + Shift + P`:
    ```text
    Live Arch Lens: Open Architecture Map (Editor Tab)

@@ -2,24 +2,27 @@
 
 Sistema visual para herramientas de arquitectura en tiempo real (**Operate mode**): alta densidad de información, contraste nítido en modo oscuro y cero ruido decorativo.
 
-## 1. Superficies y Elevación
+## 1. Superficies y Elevación (Blueprint Jewel-Tone)
 
 | Token | Valor | Uso |
 | :--- | :--- | :--- |
-| `--bg-canvas` | `#0B0E14` | Lienzo principal del grafo y scrollbars |
-| `--bg-elevated` | `#111620` | Barra de herramientas, controles, minimapa y paneles flotantes |
-| `--bg-card` | `#141A26` | Tarjetas de nodos (`ArchNode` / `ModuleNode`) y botones |
-| `--bg-card-hover` | `#192131` | Estado hover o foco activo |
-| `--bg-input` | `#0D121A` | Campos de búsqueda, chips contenedores y resúmenes |
-| `--border-subtle` | `#202938` | Separadores internos y bordes en reposo |
-| `--border-strong` | `#2F3D54` | Contorno de tarjetas y controles interactivos |
+| `--bg-canvas` | `#020617` | Lienzo principal (`slate-950`) con cuadrícula arquitectónica de `40px` |
+| `--bg-elevated` | `#0B1120` | Barra de herramientas, controles, minimapa y paneles flotantes |
+| `--bg-card` | `#0F172A` | Máscara opaca base bajo rellenos translúcidos Jewel-Tone |
+| `--bg-card-hover` | `#17233A` | Estado hover o foco activo |
+| `--bg-input` | `#070D19` | Campos de búsqueda, chips contenedores y resúmenes |
+| `--border-subtle` | `#1E293B` | Grilla técnica y separadores internos |
+| `--border-strong` | `#334155` | Contorno de tarjetas, contenedores punteados y controles |
 
-## 2. Paleta Semántica por Capa y Flujo
+## 2. Paleta Semántica por Capa, Rol y Flujo
 
-- **`FRONTEND` / `HTTP`:** `#38BDF8` (tint `rgba(56, 189, 248, 0.11)`)
-- **`ENDPOINT`:** `#F59E0B` (tint `rgba(245, 158, 11, 0.11)`)
-- **`SERVICE` / `INJECTION`:** `#A78BFA` (tint `rgba(167, 139, 250, 0.11)`)
-- **`MODEL` / `REFERENCE`:** `#34D399` (tint `rgba(52, 211, 153, 0.11)`)
+- **`FRONTEND` / `HTTP`:** `#22D3EE` (relleno tarjeta `rgba(8, 51, 68, 0.48)` sobre `#0F172A`)
+- **`ENDPOINT`:** `#FBBF24` (relleno tarjeta `rgba(120, 53, 15, 0.40)` sobre `#0F172A`)
+- **`SERVICE` / `INJECTION`:** `#A78BFA` (relleno tarjeta `rgba(76, 29, 149, 0.42)` sobre `#0F172A`)
+- **`MODEL` / `REFERENCE`:** `#34D399` (relleno tarjeta `rgba(6, 78, 59, 0.46)` sobre `#0F172A`)
+- **Roles Especiales:**
+  - `AUTH` (Seguridad / JWT / Guards): `#FB7185` (relleno `rgba(136, 19, 55, 0.46)` y flujos punteados rosas)
+  - `EVENT_BUS` (Colas / Kafka / RabbitMQ / Eventos): `#FB923C` (relleno `rgba(154, 52, 18, 0.42)`)
 - **Pulso de Actividad IA (`30s`):**
   - `Nuevo`: `#22C55E`
   - `Editado`: `#FBBF24`
