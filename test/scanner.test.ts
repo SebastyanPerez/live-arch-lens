@@ -48,6 +48,10 @@ test('ProjectScanner detecta las 4 capas y relaciones en demo-workspace', async 
 
   const paymentServiceImpl = graph.nodes.find((n) => n.id.endsWith('PaymentServiceImpl.java'));
   assert.ok(paymentServiceImpl?.methods?.includes('processOrderPayment'));
+  assert.equal(paymentServiceImpl?.techStack, 'Spring Boot');
+
+  const checkoutScreen = graph.nodes.find((n) => n.id.endsWith('checkout_screen.dart'));
+  assert.equal(checkoutScreen?.techStack, 'Flutter UI');
 });
 
 test('ProjectScanner soporta múltiples carpetas raíz sin colisiones de ID', async () => {
