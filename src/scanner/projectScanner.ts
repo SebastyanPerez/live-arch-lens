@@ -9,6 +9,7 @@ import {
   EndpointRouteRef,
   HttpCallRef,
   ModelFieldRef,
+  SemanticRole,
 } from '../shared/types';
 
 /** Ventana de tiempo (30s) para el "Agent Activity Pulse" */
@@ -621,6 +622,8 @@ export class ProjectScanner {
     const activity = this.activityTracker.resolveState(absPath, mtimeMs, now);
     const label = this.buildNodeLabel(baseName, baseNameNoExt, ext, symbols, layer);
     const moduleName = inferModuleName(relativePath);
+    const semanticRole = this.detectSemanticRole(lowerRel, baseNameNoExt, content);
+    const techStack = this.detectTechStack(ext, lowerRel, content, layer);
     const docstring = this.extractLeadingDocstring(content, ext);
     const methods = layer === 'MODEL' ? [] : this.extractPublicMethods(content, ext);
     const fields = layer === 'MODEL' ? this.extractModelFields(content, ext) : [];
@@ -643,6 +646,8 @@ export class ProjectScanner {
       id: relativePath,
       label,
       layer,
+      semanticRole,
+      techStack,
       moduleName,
       filePath: absPath,
       relativePath,
@@ -1646,5 +1651,82 @@ export class ProjectScanner {
       (from === 'ENDPOINT' && (to === 'SERVICE' || to === 'MODEL')) ||
       (from === 'SERVICE' && to === 'MODEL')
     );
+  }
+
+  private detectSemanticRole(
+    lowerRel: string,
+    baseNameNoExt: string,
+    content: string
+  ): SemanticRole | undefined {
+    // 1. Mensajería / Event Bus / Colas asíncronas
+    if (
+      /(?:kafka|rabbitmq|amqp|queue|broker|event[-_]?bus|pubsub|celery|bullmq)/i.test(
+        baseNameNoExt
+      ) ||
+      /\b(?:@KafkaListener|KafkaTemplate|@RabbitListener|AmqpTemplate|Celery|BullMQ|@Processor|EventEmitter2|EventBus)\b/.test(
+        content
+      )
+    ) {
+      return 'EVENT_BUS';
+    }
+
+    // 2. Seguridad / Autenticación / Autorización
+    if (
+      /(?:^|[/_.-])(?:auth|jwt|oauth|security|guard|token|rbac|permission|keycloak)(?:[/_.-]|$)/i.test(
+        lowerRel
+      ) ||
+      /(?:auth|jwt|oauth|security|guard|token)/i.test(baseNameNoExt) ||
+      /\b(?:@EnableWebSecurity|SecurityFilterChain|JwtAuth|OAuth2PasswordBearer|PassportStrategy|CanActivate| HTTPBearer)\b/.test(
+        content
+      )
+    ) {
+      return 'AUTH';
+    }
+
+    return undefined;
+  }
+
+  private detectTechStack(
+    ext: string,
+    lowerRel: string,
+    content: string,
+    layer: ArchLayer
+  ): string {
+    if (ext === '.dart') {
+      if (/\b(?:Bloc|Cubit)\b/.test(content)) return 'Flutter · Bloc';
+      if (/\b(?:ConsumerWidget|StateNotifier|Notifier)\b/.test(content)) return 'Flutter · Riverpod';
+      if (/\b(?:GetxController|GetView)\b/.test(content)) return 'Flutter · GetX';
+      return layer === 'FRONTEND' ? 'Flutter UI' : 'Dart';
+    }
+    if (ext === '.java') {
+      if (/@(?:Entity|Table|Embeddable)\b/.test(content)) return 'Java · JPA';
+      if (/\bJpaRepository|CrudRepository\b/.test(content)) return 'Spring Data';
+      if (/@(?:RestController|GetMapping|PostMapping|Service|Component)\b/.test(content)) {
+        return 'Spring Boot';
+      }
+      if (/@Path\b/.test(content)) return 'Jakarta JAX-RS';
+      return 'Java';
+    }
+    if (ext === '.py') {
+      if (/\bFastAPI|APIRouter\b/.test(content) || /@(?:app|router)\.(?:get|post|put|delete)\b/.test(content)) {
+        return 'FastAPI';
+      }
+      if (/\bmodels\.Model\b|django/i.test(content) || /urls\.py$/.test(lowerRel)) return 'Django';
+      if (/\bFlask|Blueprint\b/.test(content)) return 'Flask';
+      if (/\bSQLModel|__tablename__\b/.test(content)) return 'SQLAlchemy';
+      if (/\bBaseModel\b/.test(content)) return 'Pydantic';
+      return 'Python';
+    }
+    if (ext === '.prisma') return 'Prisma';
+    if (ext === '.sql') return 'SQL';
+    if (ext === '.tsx' || ext === '.jsx') {
+      return /(?:^|\/)app\//.test(lowerRel) ? 'Next.js · React' : 'React';
+    }
+    if (/@(?:Controller|Injectable|Module)\b/.test(content)) {
+      return /@(?:Entity|Column|PrimaryGeneratedColumn)\b/.test(content) ? 'TypeORM' : 'NestJS';
+    }
+    if (/@(?:Entity|Column|PrimaryGeneratedColumn)\b/.test(content)) return 'TypeORM';
+    if (/\b(?:router|app)\.(?:get|post|put|delete)\b/.test(content)) return 'Express / Node';
+    return ext === '.ts' ? 'TypeScript' : 'JavaScript';
   }
 }

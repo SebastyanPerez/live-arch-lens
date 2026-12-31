@@ -301,10 +301,12 @@ class ArchLensController implements vscode.Disposable {
         ).payload;
         if (
           !payload ||
-          (payload.format !== 'mermaid' && payload.format !== 'svg') ||
+          (payload.format !== 'mermaid' &&
+            payload.format !== 'svg' &&
+            payload.format !== 'html') ||
           typeof payload.content !== 'string' ||
           payload.content.length === 0 ||
-          payload.content.length > 2 * 1024 * 1024
+          payload.content.length > 4 * 1024 * 1024
         ) {
           return;
         }
@@ -319,18 +321,22 @@ class ArchLensController implements vscode.Disposable {
   }
 
   private async exportDiagramToFile(
-    format: 'mermaid' | 'svg',
+    format: 'mermaid' | 'svg' | 'html',
     content: string,
     suggestedBaseName: string
   ): Promise<void> {
-    const ext = format === 'mermaid' ? 'mmd' : 'svg';
+    const ext = format === 'mermaid' ? 'mmd' : format === 'html' ? 'html' : 'svg';
     const rootUri = vscode.workspace.workspaceFolders?.[0]?.uri;
     const defaultUri = rootUri
       ? vscode.Uri.joinPath(rootUri, `${suggestedBaseName}.${ext}`)
       : vscode.Uri.file(`${suggestedBaseName}.${ext}`);
 
     const filters: Record<string, string[]> =
-      format === 'mermaid' ? { 'Mermaid Diagram': ['mmd', 'md'] } : { 'SVG Image': ['svg'] };
+      format === 'mermaid'
+        ? { 'Mermaid Diagram': ['mmd', 'md'] }
+        : format === 'html'
+          ? { 'HTML Architecture Report': ['html'] }
+          : { 'SVG Image': ['svg'] };
 
     const targetUri = await vscode.window.showSaveDialog({
       defaultUri,

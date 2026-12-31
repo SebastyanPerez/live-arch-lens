@@ -1,5 +1,7 @@
 export type ArchLayer = 'FRONTEND' | 'ENDPOINT' | 'SERVICE' | 'MODEL';
 
+export type SemanticRole = 'AUTH' | 'EVENT_BUS';
+
 export type ChangeKind = 'created' | 'modified' | 'idle';
 
 export type LayerFilterPreset = 'ALL' | 'FRONTEND_API' | 'BACKEND_ONLY';
@@ -28,6 +30,8 @@ export interface ArchNodeData extends Record<string, unknown> {
   id: string;
   label: string;
   layer: ArchLayer;
+  semanticRole?: SemanticRole;
+  techStack?: string;
   moduleName: string;
   filePath: string;
   relativePath: string;
@@ -102,7 +106,7 @@ export type WebviewToExtensionMessage =
   | {
       type: 'EXPORT_DIAGRAM';
       payload: {
-        format: 'mermaid' | 'svg';
+        format: 'mermaid' | 'svg' | 'html';
         content: string;
         suggestedName: string;
       };
