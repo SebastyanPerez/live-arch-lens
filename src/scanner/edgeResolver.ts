@@ -206,7 +206,14 @@ export class EdgeResolver {
     recordByAbsPath: Map<string, ParsedFileRecord>,
     recordByNoExtAbs: Map<string, ParsedFileRecord>
   ): ParsedFileRecord | undefined {
-    if (ext === '.ts' || ext === '.tsx' || ext === '.js' || ext === '.jsx') {
+    if (
+      ext === '.ts' ||
+      ext === '.tsx' ||
+      ext === '.js' ||
+      ext === '.jsx' ||
+      ext === '.vue' ||
+      ext === '.svelte'
+    ) {
       let candidateBase: string | null = null;
       if (specifier.startsWith('.')) {
         candidateBase = path.resolve(sourceDir, specifier);
@@ -259,11 +266,23 @@ export class EdgeResolver {
       );
     }
 
-    if (ext === '.java') {
+    if (ext === '.java' || ext === '.kt' || ext === '.cs' || ext === '.scala') {
       const suffix = specifier.split('.').join(path.sep).toLowerCase();
       for (const [noExtPath, rec] of recordByNoExtAbs.entries()) {
         if (noExtPath.endsWith(suffix)) {
           return rec;
+        }
+      }
+    }
+
+    if (ext === '.php' || ext === '.go' || ext === '.rs' || ext === '.rb') {
+      const cleanPath = specifier.replace(/^\.\//, '').replace(/\.(php|go|rs|rb)$/i, '');
+      const suffix = cleanPath.split(/[\\/]/).join(path.sep).toLowerCase();
+      if (suffix.length >= 3) {
+        for (const [noExtPath, rec] of recordByNoExtAbs.entries()) {
+          if (noExtPath.endsWith(suffix)) {
+            return rec;
+          }
         }
       }
     }

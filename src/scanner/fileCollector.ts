@@ -1,5 +1,6 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
+import { defaultLanguageRegistry } from './languages/adapterRegistry';
 
 export const MAX_FILES = 5000;
 export const MAX_FILE_SIZE_BYTES = 512 * 1024;
@@ -31,9 +32,13 @@ export const IGNORED_DIRS = new Set([
   '.turbo',
   '.idea',
   '.vscode',
+  'vendor',
+  'bin',
+  'obj',
+  'migrations',
 ]);
 
-export const SUPPORTED_EXTENSIONS = new Set([
+export const CORE_EXTENSIONS = [
   '.ts',
   '.tsx',
   '.js',
@@ -43,6 +48,11 @@ export const SUPPORTED_EXTENSIONS = new Set([
   '.java',
   '.prisma',
   '.sql',
+];
+
+export const SUPPORTED_EXTENSIONS = new Set([
+  ...CORE_EXTENSIONS,
+  ...defaultLanguageRegistry.getSupportedExtensions(),
 ]);
 
 export const IGNORED_FILE_SUFFIXES = [
@@ -64,6 +74,12 @@ export const IGNORED_FILE_SUFFIXES = [
   'generatedpluginregistrant.java',
   'test.java',
   'tests.java',
+  '_test.go',
+  'test.cs',
+  'tests.cs',
+  'test.php',
+  'test.kt',
+  'tests.kt',
 ];
 
 export function isIgnoredPath(filePath: string): boolean {

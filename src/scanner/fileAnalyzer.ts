@@ -9,6 +9,11 @@ import {
 } from '../shared/types';
 import { ActivityTracker } from './activityTracker';
 import {
+  defaultLanguageRegistry,
+  LanguageAdapterRegistry,
+} from './languages/adapterRegistry';
+import { LanguageAnalysisContext } from './languages/languageAdapter';
+import {
   getLineNumberAt,
   inferModuleName,
   joinRoutePaths,
@@ -89,7 +94,10 @@ const REGEX_PATTERNS = {
  * capa arquitectónica, rol especial (`AUTH`/`EVENT_BUS`), stack, rutas HTTP, métodos y campos.
  */
 export class FileAnalyzer {
-  constructor(private readonly activityTracker: ActivityTracker) {}
+  constructor(
+    private readonly activityTracker: ActivityTracker,
+    private readonly languageRegistry: LanguageAdapterRegistry = defaultLanguageRegistry
+  ) {}
 
   public analyzeFile(
     workspaceRoot: string,
@@ -106,18 +114,33 @@ export class FileAnalyzer {
     const baseName = path.basename(absPath);
     const baseNameNoExt = path.basename(absPath, ext);
 
-    const httpCalls = this.extractHttpCalls(content);
-    const routes = this.extractEndpointRoutes(content, relativePath, ext);
-    const { symbols, primaryLine } = this.extractSymbols(content, ext);
-
-    const classification = this.classifyLayer({
-      ext,
+    const adapter = this.languageRegistry.getAdapter(ext);
+    const langCtx: LanguageAnalysisContext = {
+      content,
+      relativePath,
       lowerRel,
       baseNameNoExt,
-      content,
-      httpCalls,
-      routes,
-    });
+      ext,
+    };
+
+    const httpCalls = this.extractHttpCalls(content);
+    const routes = adapter?.extractRoutes
+      ? adapter.extractRoutes(langCtx)
+      : this.extractEndpointRoutes(content, relativePath, ext);
+    const { symbols, primaryLine } = adapter?.extractSymbols
+      ? adapter.extractSymbols(langCtx)
+      : this.extractSymbols(content, ext);
+
+    const classification = adapter?.classifyLayer
+      ? adapter.classifyLayer(langCtx, httpCalls, routes)
+      : this.classifyLayer({
+          ext,
+          lowerRel,
+          baseNameNoExt,
+          content,
+          httpCalls,
+          routes,
+        });
 
     if (!classification) {
       return null;
@@ -130,10 +153,24 @@ export class FileAnalyzer {
     const label = this.buildNodeLabel(baseName, baseNameNoExt, ext, symbols, layer);
     const moduleName = inferModuleName(relativePath);
     const semanticRole = this.detectSemanticRole(lowerRel, baseNameNoExt, content);
-    const techStack = this.detectTechStack(ext, lowerRel, content, layer);
-    const docstring = this.extractLeadingDocstring(content, ext);
-    const methods = layer === 'MODEL' ? [] : this.extractPublicMethods(content, ext);
-    const fields = layer === 'MODEL' ? this.extractModelFields(content, ext) : [];
+    const techStack = adapter
+      ? adapter.detectTechStack(langCtx, layer)
+      : this.detectTechStack(ext, lowerRel, content, layer);
+    const docstring = adapter?.extractDocstring
+      ? adapter.extractDocstring(langCtx)
+      : this.extractLeadingDocstring(content, ext);
+    const methods =
+      layer === 'MODEL'
+        ? []
+        : adapter?.extractPublicMethods
+          ? adapter.extractPublicMethods(langCtx)
+          : this.extractPublicMethods(content, ext);
+    const fields =
+      layer === 'MODEL'
+        ? adapter?.extractModelFields
+          ? adapter.extractModelFields(langCtx)
+          : this.extractModelFields(content, ext)
+        : [];
     const description =
       docstring ??
       this.buildInferredDescription({
@@ -146,7 +183,9 @@ export class FileAnalyzer {
         fields,
       });
 
-    const importSpecifiers = this.extractImports(content, ext);
+    const importSpecifiers = adapter?.extractImports
+      ? adapter.extractImports(langCtx)
+      : this.extractImports(content, ext);
     const referencedTokens = this.extractIdentifierTokens(content);
 
     const node: ArchNodeData = {
